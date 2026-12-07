@@ -42,7 +42,6 @@ new_model = function(opts)
     cursor_angle = 0,
     global_rotation = 0,
     custom_scales = { },
-    hidden = { },
     min_tick_angle = opts.min_tick_angle or 3
   }
   model.all_scales = function(self)
@@ -67,17 +66,6 @@ new_model = function(opts)
       end
     end
     return nil
-  end
-  model.visible = function(self, label)
-    return not model.hidden[label]
-  end
-  model.set_visible = function(self, label, visible)
-    if visible then
-      model.hidden[label] = nil
-    else
-      model.hidden[label] = true
-    end
-    return model:visible(label)
   end
   model.make_ring = function(self, spec)
     return {
@@ -161,14 +149,6 @@ new_model = function(opts)
             _continue_0 = true
             break
           end
-          if scale.visible == false then
-            _continue_0 = true
-            break
-          end
-          if not (model:visible(scale.label)) then
-            _continue_0 = true
-            break
-          end
           local rel_angle = normalize_angle(model.cursor_angle - ring_rotation - model.global_rotation)
           local value = scale:angle_to_value(rel_angle)
           if value and is_finite(value) then
@@ -206,17 +186,11 @@ new_model = function(opts)
       local s = _list_1[_index_0]
       table.insert(custom, s:to_json())
     end
-    local hidden = { }
-    for label in pairs(model.hidden) do
-      table.insert(hidden, label)
-    end
-    table.sort(hidden)
     return {
       rings = rings,
       cursor_angle = model.cursor_angle,
       global_rotation = model.global_rotation,
       custom_scales = custom,
-      hidden = hidden,
       min_tick_angle = model.min_tick_angle
     }
   end
@@ -225,16 +199,6 @@ new_model = function(opts)
       return model
     end
     model.custom_scales = { }
-    model.hidden = { }
-    if type(data.hidden) == "table" then
-      local _list_0 = data.hidden
-      for _index_0 = 1, #_list_0 do
-        local label = _list_0[_index_0]
-        if type(label) == "string" then
-          model.hidden[label] = true
-        end
-      end
-    end
     if type(data.custom_scales) == "table" then
       local _list_0 = data.custom_scales
       for _index_0 = 1, #_list_0 do
@@ -361,7 +325,6 @@ new_model = function(opts)
         end
       end
     end
-    model.hidden[label] = nil
     return true
   end
   model:reset()

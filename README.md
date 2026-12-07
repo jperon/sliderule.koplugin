@@ -17,12 +17,12 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
   dans le lecteur) ouvre le menu du haut ; la touche Menu l'ouvre aussi. Son
   onglet « Slide rule » regroupe tous les réglages : réinitialiser, mode
   circulaire ou plat, orientation paysage (rétablie à la fermeture de la
-  règle), échelles visibles, ajouter ou supprimer une échelle personnalisée.
+  règle), édition des anneaux, ajouter ou supprimer une échelle personnalisée.
   Les autres onglets donnent le gestionnaire de fichiers et le menu principal
   de KOReader.
 - **Retour / Close** ferme la règle.
 - Les valeurs lues sous le curseur sont affichées dans une bande en bas de
-  l'écran : une ligne par échelle visible, réparties en plusieurs colonnes si
+  l'écran : une ligne par échelle lue, réparties en plusieurs colonnes si
   la place manque. La règle (anneaux ou bandes) occupe le reste de l'écran.
 
 Une échelle perso se définit par un label, une formule Lua en `x` (seul
@@ -32,7 +32,7 @@ plage). Une formule invalide est signalée par un message, jamais par un
 plantage. L'échelle ajoutée est placée sur la première tranche d'anneau libre
 pour être visible tout de suite.
 
-L'état (anneaux, rotations, curseur, échelles perso, visibilité, mode plat)
+L'état (anneaux, rotations, curseur, échelles perso, mode plat)
 est persisté dans `settings/sliderule.lua` du répertoire de données KOReader,
 rechargé à l'ouverture et sauvegardé à la fermeture comme après chaque
 changement de menu.
@@ -132,10 +132,9 @@ compilée par `load()` dans un environnement qui ne contient que `math` (avec
 new_model(opts) -> model
 model.rings                 -- {inner=Scale|nil, outer=Scale|nil, rotatable, rotation}
 model.cursor_angle, model.global_rotation
-model.custom_scales, model.hidden, model.min_tick_angle
+model.custom_scales, model.min_tick_angle
 model:all_scales() -> list
 model:scale_by_label(label) -> Scale|nil
-model:visible(label), model:set_visible(label, visible)
 model:read_at_cursor() -> {{scale, value, ring, side}, ...}
 model:serialize() -> table   -- table Lua simple
 model:restore(data) -> model

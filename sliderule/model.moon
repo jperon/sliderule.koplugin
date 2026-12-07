@@ -1,5 +1,5 @@
--- model.moon -- pure state of the slide rule: rings, cursor, custom scales
--- and visibility. No KOReader dependency.
+-- model.moon -- pure state of the slide rule: rings, cursor and custom
+-- scales. No KOReader dependency.
 --
 -- Rings are stored inside-out: index 1 is the innermost ring, matching the
 -- reference's conceptual numbering (AGENTS.md: "ring 0 = innermost (D)").
@@ -29,7 +29,6 @@ new_model = (opts = {}) ->
     cursor_angle: 0
     global_rotation: 0
     custom_scales: {}
-    hidden: {}
     min_tick_angle: opts.min_tick_angle or 3
   }
 
@@ -45,16 +44,6 @@ new_model = (opts = {}) ->
     for s in *model\all_scales!
       return s if s.label == label
     nil
-
-  model.visible = (label) =>
-    not model.hidden[label]
-
-  model.set_visible = (label, visible) =>
-    if visible
-      model.hidden[label] = nil
-    else
-      model.hidden[label] = true
-    model\visible label
 
   model.make_ring = (spec) =>
     {
@@ -120,8 +109,6 @@ new_model = (opts = {}) ->
         scale = ring[side]
         continue unless scale
         continue if scale.error
-        continue if scale.visible == false
-        continue unless model\visible scale.label
         rel_angle = normalize_angle model.cursor_angle - ring_rotation - model.global_rotation
         value = scale\angle_to_value rel_angle
         if value and is_finite value
@@ -141,26 +128,19 @@ new_model = (opts = {}) ->
     custom = {}
     for s in *model.custom_scales
       table.insert custom, s\to_json!
-    hidden = {}
-    for label in pairs model.hidden
-      table.insert hidden, label
-    table.sort hidden
     {
       rings: rings
       cursor_angle: model.cursor_angle
       global_rotation: model.global_rotation
       custom_scales: custom
-      hidden: hidden
       min_tick_angle: model.min_tick_angle
     }
 
   model.restore = (data) =>
     return model unless type(data) == "table"
     model.custom_scales = {}
-    model.hidden = {}
-    if type(data.hidden) == "table"
-      for label in *data.hidden
-        model.hidden[label] = true if type(label) == "string"
+    -- Old backups carried a "hidden" list; visibility is gone, so it is
+    -- ignored on restore (and never written back by serialize).
     if type(data.custom_scales) == "table"
       for def in *data.custom_scales
         if type(def) == "table"
@@ -232,7 +212,6 @@ new_model = (opts = {}) ->
         scale = ring[side]
         if scale and not scale.builtin and scale.label == label
           ring[side] = nil
-    model.hidden[label] = nil
     true
 
   model\reset!

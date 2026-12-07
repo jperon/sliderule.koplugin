@@ -184,10 +184,7 @@ local SlideRuleWidget = InputContainer:extend({
       cursor_angle = model.cursor_angle,
       global_rotation = model.global_rotation,
       min_tick_angle = model.min_tick_angle,
-      band_height_cap = Screen:scaleBySize(110),
-      is_visible = function(scale)
-        return scale ~= nil and model:visible(scale.label)
-      end
+      band_height_cap = Screen:scaleBySize(110)
     })
     self:sync_gestures()
     if Device:hasKeys() then

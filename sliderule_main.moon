@@ -168,7 +168,6 @@ SlideRuleWidget = InputContainer\extend {
       -- The reference caps flat bands at 110 CSS px; scale that to this
       -- screen's size instead of a fixed pixel count.
       band_height_cap: Screen\scaleBySize 110
-      is_visible: (scale) -> scale ~= nil and model\visible scale.label
     }
     @sync_gestures!
     if Device\hasKeys!
@@ -217,8 +216,8 @@ SlideRuleWidget = InputContainer\extend {
       probe\free!
     @readout_line_h, @readout_baseline
 
-  -- Panel layout for the values read under the cursor: one line per visible
-  -- scale, split into several columns when the lines would not fit.
+  -- Panel layout for the values read under the cursor: one line per scale,
+  -- split into several columns when the lines would not fit.
   readout_geometry: (width, height) =>
     reads = @model\read_at_cursor!
     return nil if #reads == 0

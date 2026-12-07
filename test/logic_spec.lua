@@ -127,16 +127,15 @@ do
   check("model: C reads 3 under cursor", close(values.C, 3, 1e-2), values.C)
   check("model: D reads 6 (2x3)", close(values.D, 6, 1e-2), values.D)
 
-  -- visibility
-  m:set_visible("D", false)
-  local found_d = false
-  for _, r in ipairs(m:read_at_cursor()) do
-    if r.scale.label == "D" then
-      found_d = true
+  -- Legacy backups: the old "hidden" list no longer hides a scale.
+  local m_hidden = models.new_model():restore({ hidden = { "C" } })
+  local found_c = false
+  for _, r in ipairs(m_hidden:read_at_cursor()) do
+    if r.scale.label == "C" then
+      found_c = true
     end
   end
-  check("model: hidden scale is not read", not found_d)
-  m:set_visible("D", true)
+  check("model: restore ignores hidden", found_c)
 
   -- serialization round-trip
   m.cursor_angle = 123
@@ -144,6 +143,7 @@ do
   local added = m:add_custom_scale({ label = "X", formula = "x", range = { 0, 5 }, color = "#abc" })
   check("model: custom scale added", added ~= nil)
   local data = m:serialize()
+  check("model: serialize has no hidden list", data.hidden == nil)
   local m2 = models.new_model():restore(data)
   check("model: cursor survives serialization", close(m2.cursor_angle, 123))
   check("model: global rotation survives serialization", close(m2.global_rotation, 45))
