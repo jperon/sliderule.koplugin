@@ -298,6 +298,23 @@ do
   check("geometry: primitives have the documented shape", shaped)
   check("geometry: lines, texts and circles are all emitted", kinds.line and kinds.text and kinds.circle)
 
+  -- Light preview used while dragging: far fewer primitives (contours, major
+  -- ticks, cursor) and no text at all, but the cursor is still there.
+  local light_layout = geometry.new_layout({ width = 1072, height = 1448, rings = models.new_model().rings })
+  local full_preview = light_layout:primitives()
+  local light_preview = light_layout:primitives({ light = true })
+  check("geometry: light preview is under 25% of full",
+    #light_preview < #full_preview * 0.25,
+    ("light %d, full %d"):format(#light_preview, #full_preview))
+  local function has_cursor(list)
+    for _, p in ipairs(list) do
+      if p.color == geometry.colors.cursor then return true end
+    end
+    return false
+  end
+  check("geometry: light preview keeps the cursor", has_cursor(light_preview))
+  check("geometry: full preview keeps the cursor", has_cursor(full_preview))
+
   -- The rings share the whole disc (minus the readout band): the innermost
   -- inner radius must be a small fraction of the available radius.
   check("geometry: rings fill the disc",

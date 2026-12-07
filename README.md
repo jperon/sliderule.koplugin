@@ -160,8 +160,13 @@ layout:hit_test(x, y) -> ring_index|nil
 layout:down(x, y) -> event|nil                   -- {type="ring"|"global"|"cursor", ...}
 layout:move(x, y) -> event|nil
 layout:up()
-layout:primitives() -> {primitive, ...}
+layout:primitives(opts) -> {primitive, ...}
 ```
+
+`primitives{light = true}` produit un aperçu rapide pour le glissement :
+contours des anneaux ou des bandes, graduations majeures et curseur seulement,
+sans texte ni remplissage large (il suppose un fond déjà propre). Sans option,
+le rendu complet est inchangé et reste le défaut.
 
 Primitives indépendantes du moteur :
 
