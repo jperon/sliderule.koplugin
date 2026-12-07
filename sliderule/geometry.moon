@@ -257,8 +257,9 @@ new_layout = (opts = {}) ->
   -- --- Drawing primitives ---
 
   -- opts.light builds the fast preview used while dragging: ring contours,
-  -- major graduations and the cursor only, with no text and no wide fills.
-  -- It assumes the target already has a clean background.
+  -- major graduations with their numerals and the cursor only, with no minor
+  -- graduations and no wide fills. It assumes the target already has a clean
+  -- background.
   layout.primitives = (opts = {}) =>
     opts = opts or {}
     light = opts.light and true or false
@@ -403,7 +404,10 @@ new_layout = (opts = {}) ->
         tick_len = max_tick_len
         line_width = 2.5
         font_size = label_font_size
-        show_label = not light
+        -- The numerals are cheap (a text primitive each) and make the
+        -- preview while dragging much easier to read, so light keeps them;
+        -- the same spacing filter as the full render applies below.
+        show_label = true
       elseif level == 2
         tick_len = if is_half then max_tick_len * 0.88 else max_tick_len * 0.65
         line_width = if is_half then 2.0 else 1.2
@@ -531,7 +535,8 @@ new_layout = (opts = {}) ->
       if level == 1
         tick_len = max_tick_len
         line_width = 2.5
-        show_label = not light
+        -- Numerals are kept in the light preview, as in circular mode.
+        show_label = true
       elseif level == 2
         tick_len = if is_half then max_tick_len * 0.88 else max_tick_len * 0.65
         line_width = if is_half then 2.0 else 1.2
@@ -600,21 +605,22 @@ new_layout = (opts = {}) ->
         color: tick_color
       }
       last_label_right = inst.x + label_width / 2
-    unless light
-      letter_y = baseline + tick_dir * (max_tick_len + font_size)
-      if tick_dir > 0
-        letter_y = min bottom - font_size / 2, letter_y
-      else
-        letter_y = max top + font_size / 2, letter_y
-      table.insert prims, {
-        kind: "text"
-        x: 24
-        y: letter_y
-        text: scale.label
-        size: font_size
-        angle: 0
-        color: colors.scale_label
-      }
+    -- The letter's placement is trivial here (left margin, y derived from
+    -- the baseline), so the light preview keeps it too.
+    letter_y = baseline + tick_dir * (max_tick_len + font_size)
+    if tick_dir > 0
+      letter_y = min bottom - font_size / 2, letter_y
+    else
+      letter_y = max top + font_size / 2, letter_y
+    table.insert prims, {
+      kind: "text"
+      x: 24
+      y: letter_y
+      text: scale.label
+      size: font_size
+      angle: 0
+      color: colors.scale_label
+    }
 
   layout\resize opts.width, opts.height
   layout

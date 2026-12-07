@@ -10,8 +10,8 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
   central tourne toute la règle ; glisser sur le reste déplace le curseur.
   Le tap place le curseur à l'angle touché. Pendant le glissement l'écran
   n'est rafraîchi qu'au plus ~12 fois par seconde avec un aperçu rapide
-  (contours et graduations majeures) ; au lâcher, la règle s'arrête à la
-  position du doigt et est redessinée en entier une seule fois.
+  (contours, graduations majeures et leurs chiffres) ; au lâcher, la règle
+  s'arrête à la position du doigt et est redessinée en entier une seule fois.
 - **Menu** : un tap dans la zone de menu de KOReader (bande du haut, comme
   dans le lecteur) ouvre le menu du haut ; la touche Menu l'ouvre aussi. Son
   onglet « Slide rule » regroupe tous les réglages : réinitialiser, mode
@@ -167,9 +167,13 @@ layout:primitives(opts) -> {primitive, ...}
 ```
 
 `primitives{light = true}` produit un aperçu rapide pour le glissement :
-contours des anneaux ou des bandes, graduations majeures et curseur seulement,
-sans texte ni remplissage large (il suppose un fond déjà propre). Sans option,
-le rendu complet est inchangé et reste le défaut.
+contours des anneaux ou des bandes, graduations majeures avec leurs chiffres et
+curseur seulement, sans graduations mineures ni remplissage large (il suppose un
+fond déjà propre). Les chiffres coûtent une primitive texte chacun, négligeable
+à l'affichage. En plat, la lettre d'échelle est aussi conservée : son placement
+(y déduit de la ligne de base, marge gauche) est trivial. En circulaire elle est
+omise : la placer librement demande de parcourir les angles déjà occupés par les
+chiffres. Sans option, le rendu complet est inchangé et reste le défaut.
 
 Primitives indépendantes du moteur :
 

@@ -346,14 +346,38 @@ do
   check("geometry: primitives have the documented shape", shaped)
   check("geometry: lines, texts and circles are all emitted", kinds.line and kinds.text and kinds.circle)
 
-  -- Light preview used while dragging: far fewer primitives (contours, major
-  -- ticks, cursor) and no text at all, but the cursor is still there.
+  -- Light preview used while dragging: fewer primitives (contours, major
+  -- ticks and their numerals, cursor), and its numerals are exactly the full
+  -- render's major ones, at the same coordinates.
   local light_layout = geometry.new_layout({ width = 1072, height = 1448, rings = models.new_model().rings })
   local full_preview = light_layout:primitives()
   local light_preview = light_layout:primitives({ light = true })
-  check("geometry: light preview is under 25% of full",
-    #light_preview < #full_preview * 0.25,
+  check("geometry: light preview is under half of full",
+    #light_preview < #full_preview * 0.5,
     ("light %d, full %d"):format(#light_preview, #full_preview))
+  local function text_key(p)
+    return ("%s|%.17g|%.17g|%.17g|%.17g|%s"):format(
+      p.text, p.x, p.y, p.size, p.angle, tostring(p.color))
+  end
+  local function text_keys(list, keep)
+    local out = {}
+    for _, p in ipairs(list) do
+      if p.kind == "text" and (keep == nil or keep(p)) then
+        out[#out + 1] = text_key(p)
+      end
+    end
+    table.sort(out)
+    return out
+  end
+  -- The scale letter is left out of the circular light preview (placing it
+  -- needs an angular search), so compare against the full render without it.
+  local full_labels = text_keys(full_preview, function(p)
+    return p.color ~= geometry.colors.scale_label
+  end)
+  local light_texts = text_keys(light_preview)
+  check("geometry: light preview keeps the major numerals, same coordinates",
+    #light_texts > 0 and table.concat(light_texts, "\n") == table.concat(full_labels, "\n"),
+    ("light %d texts, full %d labels"):format(#light_texts, #full_labels))
   local function has_cursor(list)
     for _, p in ipairs(list) do
       if p.color == geometry.colors.cursor then return true end
@@ -524,6 +548,18 @@ do
   flat:up()
   local flat_prims = flat:primitives()
   check("geometry flat: primitives produced", #flat_prims > 0)
+
+  -- Flat light preview keeps every text of the full render: the major
+  -- numerals and the scale letter (its placement is trivial in flat mode).
+  local flat_light = flat:primitives({ light = true })
+  check("geometry flat: light preview is under half of full",
+    #flat_light < #flat_prims * 0.5,
+    ("light %d, full %d"):format(#flat_light, #flat_prims))
+  local flat_texts = text_keys(flat_prims)
+  local flat_light_texts = text_keys(flat_light)
+  check("geometry flat: light preview keeps the text, same coordinates",
+    #flat_light_texts > 0 and table.concat(flat_light_texts, "\n") == table.concat(flat_texts, "\n"),
+    ("light %d texts, full %d texts"):format(#flat_light_texts, #flat_texts))
 
   -- The cursor is a vertical line spanning only the bands, not the whole
   -- screen (it used to cross the title bar and the readout band).

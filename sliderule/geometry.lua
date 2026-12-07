@@ -698,7 +698,7 @@ new_layout = function(opts)
           tick_len = max_tick_len
           line_width = 2.5
           font_size = label_font_size
-          show_label = not light
+          show_label = true
         elseif level == 2 then
           if is_half then
             tick_len = max_tick_len * 0.88
@@ -929,7 +929,7 @@ new_layout = function(opts)
         if level == 1 then
           tick_len = max_tick_len
           line_width = 2.5
-          show_label = not light
+          show_label = true
         elseif level == 2 then
           if is_half then
             tick_len = max_tick_len * 0.88
@@ -1037,23 +1037,21 @@ new_layout = function(opts)
         break
       end
     end
-    if not (light) then
-      local letter_y = baseline + tick_dir * (max_tick_len + font_size)
-      if tick_dir > 0 then
-        letter_y = min(bottom - font_size / 2, letter_y)
-      else
-        letter_y = max(top + font_size / 2, letter_y)
-      end
-      return table.insert(prims, {
-        kind = "text",
-        x = 24,
-        y = letter_y,
-        text = scale.label,
-        size = font_size,
-        angle = 0,
-        color = colors.scale_label
-      })
+    local letter_y = baseline + tick_dir * (max_tick_len + font_size)
+    if tick_dir > 0 then
+      letter_y = min(bottom - font_size / 2, letter_y)
+    else
+      letter_y = max(top + font_size / 2, letter_y)
     end
+    return table.insert(prims, {
+      kind = "text",
+      x = 24,
+      y = letter_y,
+      text = scale.label,
+      size = font_size,
+      angle = 0,
+      color = colors.scale_label
+    })
   end
   layout:resize(opts.width, opts.height)
   return layout
