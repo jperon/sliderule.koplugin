@@ -6,6 +6,7 @@ package.path = "./?.lua;./?/init.lua;" .. package.path
 local scales = require("sliderule.scales")
 local models = require("sliderule.model")
 local geometry = require("sliderule.geometry")
+local raster = require("sliderule.raster")
 
 local failures = 0
 local checks = 0
@@ -173,6 +174,72 @@ do
   m:reset()
   check("model: reset restores cursor", m.cursor_angle == 0)
   check("model: reset restores default rings", #m.rings == 2)
+end
+
+-- ---------------------------------------------------------------------------
+-- raster
+-- ---------------------------------------------------------------------------
+do
+  -- horizontal: one merged run, thickness 1
+  local h = raster.raster_segment(10, 10, 30, 10, 1)
+  check("raster: horizontal is a single run", #h == 1, #h)
+  check("raster: horizontal bounds", h[1].x == 10 and h[1].y == 10 and h[1].w == 21 and h[1].h == 1)
+  -- thickness is centered, so w=3 grows by one pixel on each side
+  local h3 = raster.raster_segment(10, 10, 30, 10, 3)
+  check("raster: thick horizontal centered",
+    #h3 == 1 and h3[1].x == 9 and h3[1].y == 9 and h3[1].w == 23 and h3[1].h == 3)
+  -- direction does not change the covered pixels
+  local hr = raster.raster_segment(30, 10, 10, 10, 1)
+  check("raster: reversed horizontal same run", #hr == 1 and hr[1].x == 10 and hr[1].w == 21)
+
+  -- vertical: runs are grouped by column
+  local v = raster.raster_segment(10, 10, 10, 30, 1)
+  check("raster: vertical is a single run", #v == 1, #v)
+  check("raster: vertical bounds", v[1].x == 10 and v[1].y == 10 and v[1].w == 1 and v[1].h == 21)
+  local v2 = raster.raster_segment(10, 10, 10, 30, 2)
+  check("raster: thick vertical", #v2 == 1 and v2[1].x == 10 and v2[1].y == 10
+    and v2[1].w == 2 and v2[1].h == 22)
+
+  -- 45-degree diagonal: one rect per step, all 1x1, on the line
+  local d = raster.raster_segment(0, 0, 10, 10, 1)
+  check("raster: diagonal has one rect per step", #d == 11, #d)
+  local diagonal_ok = true
+  for i, r in ipairs(d) do
+    if r.w ~= 1 or r.h ~= 1 or r.x ~= i - 1 or r.y ~= i - 1 then
+      diagonal_ok = false
+    end
+  end
+  check("raster: diagonal rects follow the line", diagonal_ok)
+  -- thick diagonal: every rect is w x w and the union brackets the line
+  local d3 = raster.raster_segment(0, 0, 10, 10, 3)
+  local d3_min, d3_max = 1e9, -1e9
+  for _, r in ipairs(d3) do
+    d3_min = math.min(d3_min, r.x)
+    d3_max = math.max(d3_max, r.x + r.w - 1)
+  end
+  check("raster: thick diagonal spans the line", #d3 == 11 and d3_min == -1 and d3_max == 11,
+    ("%d rects, [%s..%s]"):format(#d3, d3_min, d3_max))
+
+  -- shallow line: runs of one or two pixels, union still covers exactly the
+  -- 11 Bresenham points
+  local shallow = raster.raster_segment(0, 0, 10, 5, 1)
+  local area, min_x, max_x, min_y, max_y = 0, 1e9, -1e9, 1e9, -1e9
+  for _, r in ipairs(shallow) do
+    area = area + r.w * r.h
+    min_x = math.min(min_x, r.x)
+    max_x = math.max(max_x, r.x + r.w - 1)
+    min_y = math.min(min_y, r.y)
+    max_y = math.max(max_y, r.y + r.h - 1)
+  end
+  check("raster: shallow line keeps 11 pixels", area == 11, area)
+  check("raster: shallow line stays in bounds",
+    min_x == 0 and max_x == 10 and min_y == 0 and max_y == 5,
+    ("[%s..%s]x[%s..%s]"):format(min_x, max_x, min_y, max_y))
+  check("raster: shallow line merged into runs", #shallow == 6, #shallow)
+
+  -- degenerate segment: a single point is a w x w square
+  local p = raster.raster_segment(5, 5, 5, 5, 2)
+  check("raster: single point", #p == 1 and p[1].x == 5 and p[1].y == 5 and p[1].w == 2 and p[1].h == 2)
 end
 
 -- ---------------------------------------------------------------------------
