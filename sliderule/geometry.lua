@@ -153,7 +153,7 @@ new_layout = function(opts)
     }
   end
   layout.band_y_range = function(self, index)
-    local top = layout.start_y + (index - 1) * layout.band_height
+    local top = layout.start_y + (#layout.rings - index) * layout.band_height
     return {
       top = top,
       bottom = top + layout.band_height
@@ -821,16 +821,16 @@ new_layout = function(opts)
       table.insert(prims, {
         kind = "line",
         x1 = cursor_x,
-        y1 = first_band.top,
+        y1 = last_band.top,
         x2 = cursor_x,
-        y2 = last_band.bottom,
+        y2 = first_band.bottom,
         w = 2,
         color = colors.cursor
       })
       table.insert(prims, {
         kind = "circle",
         cx = cursor_x,
-        cy = last_band.bottom - 6,
+        cy = first_band.bottom - 6,
         r = 4,
         w = 0,
         color = colors.cursor
@@ -845,15 +845,15 @@ new_layout = function(opts)
     local is_outer = side == "outer"
     local baseline
     if is_outer then
-      baseline = bottom
-    else
       baseline = top
+    else
+      baseline = bottom
     end
     local tick_dir
     if is_outer then
-      tick_dir = -1
-    else
       tick_dir = 1
+    else
+      tick_dir = -1
     end
     local band_height = bottom - top
     local budget

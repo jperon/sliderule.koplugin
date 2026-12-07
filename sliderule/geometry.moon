@@ -146,7 +146,9 @@ new_layout = (opts = {}) ->
     { outer: outer_r, inner: inner_r }
 
   layout.band_y_range = (index) =>
-    top = layout.start_y + (index - 1) * layout.band_height
+    -- Flat bands stack like the rings seen from the center outward: ring 1
+    -- (innermost) is the bottom band, ring n (outermost) the top one.
+    top = layout.start_y + (#layout.rings - index) * layout.band_height
     { top: top, bottom: top + layout.band_height }
 
   layout.angle_of = (x, y) =>
@@ -490,21 +492,24 @@ new_layout = (opts = {}) ->
     if n > 0
       first_band = layout\band_y_range 1
       last_band = layout\band_y_range n
-      table.insert prims, { kind: "line", x1: cursor_x, y1: first_band.top, x2: cursor_x, y2: last_band.bottom, w: 2, color: colors.cursor }
-      table.insert prims, { kind: "circle", cx: cursor_x, cy: last_band.bottom - 6, r: 4, w: 0, color: colors.cursor }
+      -- Band 1 is the bottom band and band n the top one: the cursor spans
+      -- from the top of band n to the bottom of band 1, and its dot stays at
+      -- the bottom of the cursor.
+      table.insert prims, { kind: "line", x1: cursor_x, y1: last_band.top, x2: cursor_x, y2: first_band.bottom, w: 2, color: colors.cursor }
+      table.insert prims, { kind: "circle", cx: cursor_x, cy: first_band.bottom - 6, r: 4, w: 0, color: colors.cursor }
     prims
 
   layout.draw_scale_flat = (prims, scale, top, bottom, rotation, side, has_both) =>
     return if layout.band_width <= 0
     is_outer = side == "outer"
-    -- Bands stack inside-out: band i (ring i) is above band i+1, and the
-    -- outer edge of ring i is the bottom of band i, shared with the inner
-    -- edge of ring i+1 at the top of band i+1. So an outer scale sits on the
-    -- bottom edge and points up into its band, an inner scale on the top
-    -- edge and points down: adjacent scales meet back to back on the
+    -- Bands stack inside-out: band i (ring i) is below band i+1, and the
+    -- outer edge of ring i is the top of band i, shared with the inner
+    -- edge of ring i+1 at the bottom of band i+1. So an outer scale sits on
+    -- the top edge and points down into its band, an inner scale on the
+    -- bottom edge and points up: adjacent scales meet back to back on the
     -- frontier between their bands, as they face each other in circular mode.
-    baseline = if is_outer then bottom else top
-    tick_dir = if is_outer then -1 else 1
+    baseline = if is_outer then top else bottom
+    tick_dir = if is_outer then 1 else -1
     band_height = bottom - top
     budget = if has_both then band_height / 2 else band_height
     font_size = max 9, min(20, budget * (if has_both then 0.5 else 0.3))

@@ -592,10 +592,12 @@ do
   local flat = geometry.new_layout({ width = 400, height = 400, mode = "flat", rings = m.rings })
   local b1 = flat:band_y_range(1)
   local b2 = flat:band_y_range(2)
-  check("geometry flat: bands stack", close(b1.bottom, b2.top))
+  check("geometry flat: bands stack", close(b2.bottom, b1.top))
+  check("geometry flat: innermost ring is the bottom band", b1.top > b2.top,
+    ("band 1 top %s, band 2 top %s"):format(b1.top, b2.top))
   check("geometry flat: bands are centered",
-    close(b1.top, 400 - b2.bottom) and close(b1.top + (b2.bottom - b1.top) / 2, 200),
-    ("top %s bottom %s"):format(b1.top, b2.bottom))
+    close(b2.top, 400 - b1.bottom) and close(b2.top + (b1.bottom - b2.top) / 2, 200),
+    ("top %s bottom %s"):format(b2.top, b1.bottom))
   check("geometry flat: band height follows the reference ratio",
     close(b1.bottom - b1.top, 400 / (#m.rings * 1.5 + 1)))
   local tall = geometry.new_layout({ width = 400, height = 2000, mode = "flat", rings = m.rings })
@@ -603,14 +605,14 @@ do
   local t2 = tall:band_y_range(2)
   check("geometry flat: band height is capped at 110", close(t1.bottom - t1.top, 110))
   check("geometry flat: tall screen keeps the stack centered",
-    close(t1.top, (2000 - (t2.bottom - t1.top)) / 2))
+    close(t2.top, (2000 - (t1.bottom - t2.top)) / 2))
   local inset = geometry.new_layout({
     width = 400, height = 440, bottom_inset = 40, mode = "flat", rings = m.rings,
   })
   local i1 = inset:band_y_range(1)
   local i2 = inset:band_y_range(2)
   check("geometry flat: stack is centered above the readout band",
-    close(i1.top, (400 - (i2.bottom - i1.top)) / 2))
+    close(i2.top, (400 - (i1.bottom - i2.top)) / 2))
   local scaled = geometry.new_layout({
     width = 400, height = 2000, mode = "flat", rings = m.rings, band_height_cap = 300,
   })
@@ -647,18 +649,18 @@ do
     end
   end
   check("geometry flat: cursor stays inside the bands",
-    cursor_line ~= nil and close(cursor_line.y1, b1.top) and close(cursor_line.y2, b2.bottom))
+    cursor_line ~= nil and close(cursor_line.y1, b2.top) and close(cursor_line.y2, b1.bottom))
 
   -- Numerals must sit past the tick ends, never on the graduations. Outer
-  -- scales start on the bottom edge and point up, inner scales on the top
-  -- edge and point down.
+  -- scales start on the top edge and point down, inner scales on the bottom
+  -- edge and point up.
   local function max_ticks(band)
     local outer, inner = 0, 0
     for _, p in ipairs(flat_prims) do
       if p.kind == "line" and p.x1 == p.x2 and math.abs(p.y2 - p.y1) <= 100 then
         local len = math.abs(p.y2 - p.y1)
-        if close(p.y1, band.bottom) then outer = math.max(outer, len) end
-        if close(p.y1, band.top) then inner = math.max(inner, len) end
+        if close(p.y1, band.top) then outer = math.max(outer, len) end
+        if close(p.y1, band.bottom) then inner = math.max(inner, len) end
       end
     end
     return outer, inner
@@ -668,8 +670,8 @@ do
     local outer, inner = max_ticks(band)
     for _, p in ipairs(flat_prims) do
       if p.kind == "text" and p.y > band.top and p.y < band.bottom then
-        local clear_outer = outer == 0 or p.y <= band.bottom - outer
-        local clear_inner = inner == 0 or p.y >= band.top + inner
+        local clear_outer = outer == 0 or p.y >= band.top + outer
+        local clear_inner = inner == 0 or p.y <= band.bottom - inner
         local ok
         if outer > 0 and inner > 0 then
           ok = clear_outer or clear_inner
@@ -690,32 +692,32 @@ do
   check("geometry flat: labels stay clear of the ticks", labels_clear, label_detail)
 
   -- With the default rings (D on the outer side of band 1, C on the inner
-  -- side of band 2), both scales start on the shared frontier between the
-  -- bands: D's graduations point up into band 1, C's down into band 2, so
-  -- they touch back to back like a real rule.
+  -- side of band 2), band 1 sits at the bottom and band 2 on top, sharing
+  -- their frontier: D's graduations point down into band 1, C's up into
+  -- band 2, so they touch back to back like a real rule.
   local frontier = geometry.new_layout({
     width = 400, height = 400, mode = "flat", rings = models.new_model().rings,
   })
   local f1 = frontier:band_y_range(1)
   local f2 = frontier:band_y_range(2)
-  local frontier_y = f1.bottom
-  local d_up, c_down, d_count, c_count = true, true, 0, 0
+  local frontier_y = f1.top
+  local d_down, c_up, d_count, c_count = true, true, 0, 0
   for _, p in ipairs(frontier:primitives()) do
     if p.kind == "line" and p.x1 == p.x2 and p.color ~= geometry.colors.cursor
       and close(p.y1, frontier_y) then
-      if p.y2 < p.y1 then
+      if p.y2 > p.y1 then
         d_count = d_count + 1
-        d_up = d_up and p.y2 >= f1.top - 0.5
-      elseif p.y2 > p.y1 then
+        d_down = d_down and p.y2 <= f1.bottom + 0.5
+      elseif p.y2 < p.y1 then
         c_count = c_count + 1
-        c_down = c_down and p.y2 <= f2.bottom + 0.5
+        c_up = c_up and p.y2 >= f2.top - 0.5
       end
     end
   end
-  check("geometry flat: D and C partagent la frontière, D vers le haut, C vers le bas",
-    d_count > 0 and c_count > 0 and d_up and c_down and close(f1.bottom, f2.top),
-    ("D %d vers le haut %s, C %d vers le bas %s, frontière %s/%s"):format(
-      d_count, tostring(d_up), c_count, tostring(c_down), f1.bottom, f2.top))
+  check("geometry flat: D and C partagent la frontière, D vers le bas, C vers le haut",
+    d_count > 0 and c_count > 0 and d_down and c_up and close(f1.top, f2.bottom),
+    ("D %d vers le bas %s, C %d vers le haut %s, frontière %s/%s"):format(
+      d_count, tostring(d_down), c_count, tostring(c_up), f1.top, f2.bottom))
 end
 
 -- ---------------------------------------------------------------------------
