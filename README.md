@@ -1,0 +1,173 @@
+# Slide rule (sliderule.koplugin)
+
+Règle à calcul circulaire pour KOReader, portée de l'application web
+`sliderule` (CoffeeScript). Cette étape pose le squelette du plugin et la
+**logique pure** (aucune dépendance KOReader dans `sliderule/`) ; l'interface
+KOReader viendra dans une tâche ultérieure.
+
+## Installation
+
+Copier tout ce répertoire dans `koreader/plugins/sliderule.koplugin/` :
+
+```
+koreader/plugins/sliderule.koplugin/
+├── _meta.lua
+├── main.lua                  # chargeur à empreintes, écrit à la main
+├── sliderule_main.lua / .moon / .lua.sha256
+├── sliderule/
+│   ├── scales.lua / .moon / .lua.sha256
+│   ├── model.lua / .moon / .lua.sha256
+│   └── geometry.lua / .moon / .lua.sha256
+├── moonscript.lua
+└── moonscript/               # compilateur embarqué (repli)
+```
+
+`moonc` n'est **pas** nécessaire sur la liseuse : le compilateur embarqué
+(`moonscript.lua`, `moonscript/`) ne sert que de repli et `lpeg` vient de
+KOReader. `tools/install.sh DEST` prépare un arbre d'installation hors du
+dépôt et vérifie que sources, sidecars et compilateur sont présents.
+
+## Chargeur à empreintes
+
+`main.lua` installe un chercheur en tête de `package.loaders` : pour un nom
+`a.b`, il cherche `a/b.moon` puis `a/b/init.moon`. Quand le sidecar
+`a/b.lua.sha256` contient le sha256 exact du `.moon`, le `.lua` compilé est
+chargé ; sinon le `.moon` est compilé avec la bibliothèque embarquée et le
+`.lua`/sidecar sont réécrits au mieux. Un côté `.lua` périmé ou absent ne fait
+jamais échouer le démarrage.
+
+## Développement
+
+Après modification d'un `.moon` :
+
+```
+moonc -p sliderule/scales.moon > sliderule/scales.lua
+tools/refresh-lua.sh        # tous les modules + sidecars
+```
+
+`tools/refresh-lua.sh` parcourt récursivement les `.moon` d'exécution (hors
+`test/`, `tools/`, `moonscript/`, `tmp/`) et régénère chaque `.lua` avec
+`moonc -p` et son `.lua.sha256` (64 hexadécimaux, sans saut de ligne). Les
+`.lua` et sidecars régénérés se committent avec le `.moon`.
+
+## Modules purs
+
+Les anneaux sont numérotés **de l'intérieur vers l'extérieur** (`rings[1]` =
+anneau le plus interne), conformément au modèle conceptuel de la référence
+(« ring 0 = innermost »). La configuration de référence, elle, est ordonnée
+de l'extérieur vers l'intérieur : `model.DEFAULT_RING_SPECS` en est l'inverse
+(anneau interne : D extérieur fixe ; anneau suivant : C intérieur rotatif).
+
+### `sliderule.scales`
+
+Fabrique d'échelle graduée, équivalent de la classe `Scale` de référence.
+
+```
+new_scale(opts) -> scale
+  opts : {label, formula, formula_text, range={min,max}, decades,
+          color, side="outer"|"inner", ticks="auto"|table, builtin}
+scale:eval(x) -> number|NaN
+scale:compile() -> bool
+scale:value_to_angle(x) -> angle|nil          -- [0, 360)
+scale:angle_to_value(angle) -> value|nil      -- dichotomie, 61 itérations
+scale:generate_ticks(min_angle=1.5) -> {{value, level}, ...}
+scale:to_json() -> table
+compile_formula(expr) -> fn | nil, message    -- sandbox limitée à math
+format_tick_label(value, scale) -> string
+is_finite(v), log10(v)
+builtin_scales                                -- D, C, A, B, K, L, S, T, ST, sqrt
+scale_by_label(label, list?)
+```
+
+`formula` est une fonction Lua pour les échelles intégrées, ou une expression
+Lua en `x` pour les échelles personnalisées (ex. `math.log10(x) / 2`). Elle est
+compilée par `load()` dans un environnement qui ne contient que `math` (avec
+`log10` fourni s'il manque) : une formule invalide est signalée par
+`scale.error` / `nil, message`, jamais par une exception.
+
+### `sliderule.model`
+
+État de la règle, équivalent de la configuration de l'application.
+
+```
+new_model(opts) -> model
+model.rings                 -- {inner=Scale|nil, outer=Scale|nil, rotatable, rotation}
+model.cursor_angle, model.global_rotation
+model.custom_scales, model.hidden, model.min_tick_angle
+model:all_scales() -> list
+model:scale_by_label(label) -> Scale|nil
+model:visible(label), model:set_visible(label, visible)
+model:read_at_cursor() -> {{scale, value, ring, side}, ...}
+model:serialize() -> table   -- table Lua simple
+model:restore(data) -> model
+model:export_scales() -> {definition, ...}
+model:import_scales(defs) -> imported_count, {{label, message}, ...}
+model:add_custom_scale(opts) -> Scale|nil, message
+model:remove_scale(label)
+model:reset()
+```
+
+La sérialisation et l'import/export manipulent des tables Lua
+« JSON-compatibles » uniquement : aucun encodeur/décodeur JSON n'est inclus.
+
+### `sliderule.geometry`
+
+Disposition, primitives de dessin et glisser-déposer, sans événements DOM.
+
+```
+new_layout{width, height, mode="circular"|"flat", rings, cursor_angle,
+           global_rotation, min_tick_angle, off_center, precise,
+           is_visible=fn} -> layout
+layout:resize(w, h)
+layout:ring_radii(index) -> {outer, inner}       -- circulaire
+layout:band_y_range(index) -> {top, bottom}      -- plat
+layout:angle_of(x, y), layout:radius_of(x, y)
+layout:hit_test(x, y) -> ring_index|nil
+layout:down(x, y) -> event|nil                   -- {type="ring"|"global"|"cursor", ...}
+layout:move(x, y) -> event|nil
+layout:up()
+layout:primitives() -> {primitive, ...}
+```
+
+Primitives indépendantes du moteur :
+
+```
+{kind="line",   x1, y1, x2, y2, w, color}
+{kind="text",   x, y, text, size, angle, color}
+{kind="circle", cx, cy, r, w, color}
+```
+
+`w` est l'épaisseur du trait ; `w = 0` signifie un disque plein. Le texte est
+centré sur `(x, y)` et tourné de `angle` degrés (0 = horizontal). Les positions
+et rotations sont en degrés, 0 = midi. Les couleurs sont des niveaux de gris
+symboliques pour liseuse e-ink (`geometry.colors`, 0 = noir, 1 = blanc), sans
+transparence.
+
+Le mode plat reprend la disposition de `FlatRuler` (bandes horizontales,
+marges de 4,5 %, seuil de lisibilité de 3 px par graduation) : une rotation
+d'anneau y devient un décalage horizontal, 360° = une largeur de bande.
+
+## Tests
+
+```
+test/run.sh                     # toute la suite, sous nice -n 19
+luajit test/logic_spec.lua       # logique pure (scales, model, geometry)
+luajit test/cache_spec.lua       # sidecars et .lua à jour (moonc requis)
+test/loader_fallback.sh         # repli du chargeur dans /tmp, luajit de l'émulateur
+```
+
+## Limites de ce port
+
+- L'interface KOReader (widget, menu, gestes, persistance) n'est pas faite :
+  `sliderule_main.moon` n'est qu'un point d'entrée provisoire.
+- Les primitives reproduisent la géométrie des graduations, mais le texte est
+  toujours centré : la référence ancre certains numéros circulaires à gauche.
+  En mode plat, la largeur de texte est approximée (pas de canvas pour la
+  mesurer) pour filtrer les étiquettes qui se chevauchent.
+- Les teintes de fond et d'anneau rotatif sont exprimées avec les primitives
+  disponibles (disque plein `w=0`, cercle tracé épais couvrant l'anneau) ; il
+  n'y a pas de primitive de remplissage d'anneau dédiée.
+- Les couleurs hexadécimales de la référence restent dans les données `Scale`
+  (persistance), mais la géométrie émet des gris symboliques e-ink.
+- Les formules personnalisées sont des expressions **Lua** (`math.*`), pas
+  JavaScript (`Math.*`) ; import/export conserve le texte tel quel.
