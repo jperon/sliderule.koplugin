@@ -15,12 +15,13 @@ InputContainer = require "ui/widget/container/inputcontainer"
 LuaSettings = require "luasettings"
 RenderText = require "ui/rendertext"
 Settings = require "sliderule_settings"
+TextWidget = require "ui/widget/textwidget"
 TouchMenu = require "ui/widget/touchmenu"
 UIManager = require "ui/uimanager"
 WidgetContainer = require "ui/widget/container/widgetcontainer"
 _ = require "gettext"
 
-import floor, max from math
+import ceil, floor, max from math
 import new_model from require "sliderule.model"
 import new_layout from require "sliderule.geometry"
 import paint from require "sliderule.koreader_painter"
@@ -125,39 +126,91 @@ SlideRuleWidget = InputContainer\extend {
     width = bb\getWidth!
     height = bb\getHeight!
     @dimen = Geom\new x: x or 0, y: y or 0, w: width, h: height
-    if @layout.width ~= width or @layout.height ~= height
+    -- Reserve the readout band at the bottom before laying the rule out, so
+    -- the rings or the flat bands use the remaining height instead of being
+    -- painted over by the panel.
+    band = @readout_band_height width, height
+    if @layout.width ~= width or @layout.height ~= height or @layout.bottom_inset ~= band
       @layout.width = width
       @layout.height = height
+      @layout.bottom_inset = band
       @layout\resize!
     bb\fill Blitbuffer.COLOR_WHITE
     paint bb, @layout\primitives!
     @paint_readout bb
 
-  -- Values read under the cursor, as a small panel at the bottom.
+  -- --- readout ----------------------------------------------------------
 
-  paint_readout: (bb) =>
+  -- Real line height and baseline of the readout font, measured through
+  -- TextWidget (RenderText only gives glyph extents, not the line box).
+  readout_line_metrics: =>
+    unless @readout_line_h
+      face = Font\getFace "cfont", 14
+      probe = TextWidget\new{ text: "D = 0.000", face: face }
+      @readout_line_h = probe\getSize!.h
+      @readout_baseline = probe\getBaseline!
+      probe\free!
+    @readout_line_h, @readout_baseline
+
+  -- Panel layout for the values read under the cursor: one line per visible
+  -- scale, split into several columns when the lines would not fit.
+  readout_geometry: (width, height) =>
     reads = @model\read_at_cursor!
-    return if #reads == 0
-    face = Font\getFace "cfont", 14
-    line_h = 20
+    return nil if #reads == 0
+    line_h, baseline = @readout_line_metrics!
     pad = 8
-    panel_h = #reads * line_h + 2 * pad
-    panel_y = bb\getHeight! - panel_h - 4
-    panel_w = bb\getWidth! - 8
-    bb\paintRect 4, panel_y, panel_w, panel_h, Blitbuffer.COLOR_WHITE
-    bb\paintRect 4, panel_y, panel_w, 1, Blitbuffer.COLOR_BLACK
-    for i, entry in ipairs reads
+    -- Never let the readout eat more than 40 % of the screen.
+    max_lines = max 1, floor((height * 0.4 - 2 * pad) / line_h)
+    columns = 1
+    lines = #reads
+    while lines > max_lines
+      columns += 1
+      lines = ceil #reads / columns
+    panel_w = width - 8
+    {
+      reads: reads
+      line_h: line_h
+      baseline: baseline
+      lines: lines
+      columns: columns
+      pad: pad
+      panel_w: panel_w
+      panel_h: lines * line_h + 2 * pad
+      panel_y: height - (lines * line_h + 2 * pad) - 4
+      column_w: (panel_w - 2 * pad) / columns
+    }
+
+  readout_band_height: (width, height) =>
+    geom = @readout_geometry width, height
+    if geom then geom.panel_h + 4 else 0
+
+  -- Values read under the cursor, as a small panel at the bottom.
+  paint_readout: (bb) =>
+    geom = @readout_geometry bb\getWidth!, bb\getHeight!
+    return unless geom
+    face = Font\getFace "cfont", 14
+    bb\paintRect 4, geom.panel_y, geom.panel_w, geom.panel_h, Blitbuffer.COLOR_WHITE
+    bb\paintRect 4, geom.panel_y, geom.panel_w, 1, Blitbuffer.COLOR_BLACK
+    for i, entry in ipairs geom.reads
+      column = floor (i - 1) / geom.lines
+      row = (i - 1) % geom.lines
       text = ("%s = %.4g")\format entry.scale.label, entry.value
-      baseline = panel_y + pad + i * line_h - 5
-      RenderText\renderUtf8Text bb, 12, baseline, face, text, true, false, Blitbuffer.COLOR_BLACK
+      x = 4 + geom.pad + column * geom.column_w
+      y = geom.panel_y + geom.pad + row * geom.line_h + geom.baseline
+      RenderText\renderUtf8Text bb, x, y, face, text, true, false,
+        Blitbuffer.COLOR_BLACK, floor geom.column_w
+    true
 
   -- --- gestures ---------------------------------------------------------
 
   drag: (x, y) =>
     unless @layout.dragging
+      return if @ignore_pan
       -- The top strip belongs to KOReader's menu: a pan starting there does
-      -- not rotate anything.
-      return if @in_menu_zone x, y
+      -- not rotate anything (until it is released).
+      if @in_menu_zone x, y
+        @ignore_pan = true
+        return
       @layout\down x, y
     @layout\move x, y
     @pull_state!
@@ -166,6 +219,7 @@ SlideRuleWidget = InputContainer\extend {
     UIManager\setDirty @, "ui"
 
   finish_drag: =>
+    @ignore_pan = false
     @layout\up!
     @pull_state!
     UIManager\setDirty @, "partial"
@@ -231,7 +285,7 @@ SlideRuleWidget = InputContainer\extend {
     @on_closed! if @on_closed
 
   -- UIManager:close sends FlushSettings first: persist on every close path
-  -- (our Close button, the Back key, leaving the app...).
+  -- (the Close menu entry, the Back key, leaving the app...).
   onFlushSettings: =>
     @save!
 

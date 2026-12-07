@@ -9,11 +9,16 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
 - **Glisser** sur un anneau rotatif tourne cet anneau ; glisser dans le vide
   central tourne toute la règle ; glisser sur le reste déplace le curseur.
   Le tap place le curseur à l'angle touché.
-- **Menu** (coin supérieur gauche) : réinitialiser, passer du mode circulaire
-  au mode plat et inversement, afficher/masquer une échelle, ajouter ou
-  supprimer une échelle personnalisée.
-- **Close** (coin supérieur droit) ferme la règle ; la touche Retour aussi.
-- Les valeurs lues sous le curseur sont affichées dans un panneau en bas.
+- **Menu** : un tap dans la zone de menu de KOReader (bande du haut, comme
+  dans le lecteur) ouvre le menu du haut ; la touche Menu l'ouvre aussi. Son
+  onglet « Slide rule » regroupe tous les réglages : réinitialiser, mode
+  circulaire ou plat, échelles visibles, ajouter ou supprimer une échelle
+  personnalisée. Les autres onglets donnent le gestionnaire de fichiers et le
+  menu principal de KOReader.
+- **Retour / Close** ferme la règle.
+- Les valeurs lues sous le curseur sont affichées dans une bande en bas de
+  l'écran : une ligne par échelle visible, réparties en plusieurs colonnes si
+  la place manque. La règle (anneaux ou bandes) occupe le reste de l'écran.
 
 Une échelle perso se définit par un label, une formule Lua en `x` (seul
 `math` est accessible, par exemple `math.log10(x) / 2`), un minimum, un
@@ -36,6 +41,7 @@ koreader/plugins/sliderule.koplugin/
 ├── _meta.lua
 ├── main.lua                  # chargeur à empreintes, écrit à la main
 ├── sliderule_main.lua / .moon / .lua.sha256   # interface KOReader
+├── sliderule_settings.lua / .moon / .lua.sha256  # menus de réglages
 ├── sliderule/
 │   ├── scales.lua / .moon / .lua.sha256       # logique pure
 │   ├── model.lua / .moon / .lua.sha256        # logique pure
@@ -145,7 +151,7 @@ Disposition, primitives de dessin et glisser-déposer, sans événements DOM.
 ```
 new_layout{width, height, mode="circular"|"flat", rings, cursor_angle,
            global_rotation, min_tick_angle, off_center, precise,
-           is_visible=fn} -> layout
+           bottom_inset, is_visible=fn} -> layout
 layout:resize(w, h)
 layout:ring_radii(index) -> {outer, inner}       -- circulaire
 layout:band_y_range(index) -> {top, bottom}      -- plat
@@ -175,6 +181,15 @@ Le mode plat reprend la disposition de `FlatRuler` (bandes horizontales,
 marges de 4,5 %, seuil de lisibilité de 3 px par graduation) : une rotation
 d'anneau y devient un décalage horizontal, 360° = une largeur de bande.
 
+En circulaire, les anneaux remplissent le disque disponible au-dessus de la
+bande de lectures (seul un petit moyeu reste libre pour la rotation globale)
+et la longueur des graduations suit l'épaisseur de l'anneau, si bien que
+majeures, moyennes et mineures restent nettement distinctes. En plat, les
+bandes se partagent toute la hauteur disponible, le curseur ne traverse que
+les bandes et les étiquettes sont placées au-delà des graduations.
+`bottom_inset` réserve la bande de lectures en bas de l'écran dans les deux
+modes.
+
 ### `sliderule.raster`
 
 Rasterisation d'un segment épais en rectangles entiers, pure elle aussi :
@@ -198,10 +213,16 @@ l'entier, l'épaisseur est au minimum 1.
   `Blitbuffer.Color8(floor(g * 255))`. Le texte est centré, jamais tourné :
   l'angle d'une primitive texte est accepté puis ignoré (limite assumée).
 - `sliderule_main` : entrée de menu, widget plein écran (`InputContainer`),
-  gestes pan/hold_pan et leurs relâchements, boutons de coin, `ButtonDialog`
-  pour le menu, `MultiInputDialog` pour les échelles perso, `InfoMessage` pour
-  les erreurs, et persistance `LuaSettings`. Aucun calcul d'échelle ni de
-  géométrie n'y est fait : c'est uniquement du câblage.
+  gestes pan/hold_pan et leurs relâchements, menu du haut (`TouchMenu` avec
+  les zones de menu de KOReader), bande de lectures et persistance
+  `LuaSettings`. Aucun calcul d'échelle ni de géométrie n'y est fait :
+  c'est uniquement du câblage.
+- `sliderule_settings` : entrées de menu (`menu_items`) partagées par
+  l'entrée Outils du plugin et l'onglet de réglages du widget ; elles
+  manipulent le modèle via une petite interface (`get_model`, `get_flat`,
+  `set_flat`, `save`, `place_scale`) sans calcul d'échelle ni de géométrie.
+  `MultiInputDialog` sert à la saisie des échelles perso et `InfoMessage` aux
+  erreurs.
 
 ## Tests
 

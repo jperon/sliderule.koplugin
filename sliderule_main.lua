@@ -10,14 +10,15 @@ local InputContainer = require("ui/widget/container/inputcontainer")
 local LuaSettings = require("luasettings")
 local RenderText = require("ui/rendertext")
 local Settings = require("sliderule_settings")
+local TextWidget = require("ui/widget/textwidget")
 local TouchMenu = require("ui/widget/touchmenu")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local _ = require("gettext")
-local floor, max
+local ceil, floor, max
 do
   local _obj_0 = math
-  floor, max = _obj_0.floor, _obj_0.max
+  ceil, floor, max = _obj_0.ceil, _obj_0.floor, _obj_0.max
 end
 local new_model
 new_model = require("sliderule.model").new_model
@@ -204,37 +205,91 @@ local SlideRuleWidget = InputContainer:extend({
       w = width,
       h = height
     })
-    if self.layout.width ~= width or self.layout.height ~= height then
+    local band = self:readout_band_height(width, height)
+    if self.layout.width ~= width or self.layout.height ~= height or self.layout.bottom_inset ~= band then
       self.layout.width = width
       self.layout.height = height
+      self.layout.bottom_inset = band
       self.layout:resize()
     end
     bb:fill(Blitbuffer.COLOR_WHITE)
     paint(bb, self.layout:primitives())
     return self:paint_readout(bb)
   end,
-  paint_readout = function(self, bb)
+  readout_line_metrics = function(self)
+    if not (self.readout_line_h) then
+      local face = Font:getFace("cfont", 14)
+      local probe = TextWidget:new({
+        text = "D = 0.000",
+        face = face
+      })
+      self.readout_line_h = probe:getSize().h
+      self.readout_baseline = probe:getBaseline()
+      probe:free()
+    end
+    return self.readout_line_h, self.readout_baseline
+  end,
+  readout_geometry = function(self, width, height)
     local reads = self.model:read_at_cursor()
     if #reads == 0 then
+      return nil
+    end
+    local line_h, baseline = self:readout_line_metrics()
+    local pad = 8
+    local max_lines = max(1, floor((height * 0.4 - 2 * pad) / line_h))
+    local columns = 1
+    local lines = #reads
+    while lines > max_lines do
+      columns = columns + 1
+      lines = ceil(#reads / columns)
+    end
+    local panel_w = width - 8
+    return {
+      reads = reads,
+      line_h = line_h,
+      baseline = baseline,
+      lines = lines,
+      columns = columns,
+      pad = pad,
+      panel_w = panel_w,
+      panel_h = lines * line_h + 2 * pad,
+      panel_y = height - (lines * line_h + 2 * pad) - 4,
+      column_w = (panel_w - 2 * pad) / columns
+    }
+  end,
+  readout_band_height = function(self, width, height)
+    local geom = self:readout_geometry(width, height)
+    if geom then
+      return geom.panel_h + 4
+    else
+      return 0
+    end
+  end,
+  paint_readout = function(self, bb)
+    local geom = self:readout_geometry(bb:getWidth(), bb:getHeight())
+    if not (geom) then
       return 
     end
     local face = Font:getFace("cfont", 14)
-    local line_h = 20
-    local pad = 8
-    local panel_h = #reads * line_h + 2 * pad
-    local panel_y = bb:getHeight() - panel_h - 4
-    local panel_w = bb:getWidth() - 8
-    bb:paintRect(4, panel_y, panel_w, panel_h, Blitbuffer.COLOR_WHITE)
-    bb:paintRect(4, panel_y, panel_w, 1, Blitbuffer.COLOR_BLACK)
-    for i, entry in ipairs(reads) do
+    bb:paintRect(4, geom.panel_y, geom.panel_w, geom.panel_h, Blitbuffer.COLOR_WHITE)
+    bb:paintRect(4, geom.panel_y, geom.panel_w, 1, Blitbuffer.COLOR_BLACK)
+    for i, entry in ipairs(geom.reads) do
+      local column = floor((i - 1) / geom.lines)
+      local row = (i - 1) % geom.lines
       local text = ("%s = %.4g"):format(entry.scale.label, entry.value)
-      local baseline = panel_y + pad + i * line_h - 5
-      RenderText:renderUtf8Text(bb, 12, baseline, face, text, true, false, Blitbuffer.COLOR_BLACK)
+      local x = 4 + geom.pad + column * geom.column_w
+      local y = geom.panel_y + geom.pad + row * geom.line_h + geom.baseline
+      RenderText:renderUtf8Text(bb, x, y, face, text, true, false, Blitbuffer.COLOR_BLACK, floor(geom.column_w))
     end
+    return true
   end,
   drag = function(self, x, y)
     if not (self.layout.dragging) then
+      if self.ignore_pan then
+        return 
+      end
       if self:in_menu_zone(x, y) then
+        self.ignore_pan = true
         return 
       end
       self.layout:down(x, y)
@@ -244,6 +299,7 @@ local SlideRuleWidget = InputContainer:extend({
     return UIManager:setDirty(self, "ui")
   end,
   finish_drag = function(self)
+    self.ignore_pan = false
     self.layout:up()
     self:pull_state()
     return UIManager:setDirty(self, "partial")
