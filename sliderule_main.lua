@@ -113,6 +113,8 @@ local SlideRuleWidget = InputContainer:extend({
       w = Screen:getWidth(),
       h = Screen:getHeight()
     })
+    self.original_rotation = Screen:getRotationMode()
+    self.rotation_restored = false
     self.menu_zones = menu_zones()
     self.top_menu = nil
     self.top_menu_container = nil
@@ -141,52 +143,7 @@ local SlideRuleWidget = InputContainer:extend({
         return scale ~= nil and model:visible(scale.label)
       end
     })
-    if Device:isTouchDevice() then
-      local range = Geom:new({
-        x = 0,
-        y = 0,
-        w = Screen:getWidth(),
-        h = Screen:getHeight()
-      })
-      self.ges_events = {
-        Pan = {
-          GestureRange:new({
-            ges = "pan",
-            range = range
-          })
-        },
-        HoldPan = {
-          GestureRange:new({
-            ges = "hold_pan",
-            range = range
-          })
-        },
-        PanRelease = {
-          GestureRange:new({
-            ges = "pan_release",
-            range = range
-          })
-        },
-        HoldRelease = {
-          GestureRange:new({
-            ges = "hold_release",
-            range = range
-          })
-        },
-        Swipe = {
-          GestureRange:new({
-            ges = "swipe",
-            range = range
-          })
-        },
-        Tap = {
-          GestureRange:new({
-            ges = "tap",
-            range = range
-          })
-        }
-      }
-    end
+    self:sync_gestures()
     if Device:hasKeys() then
       self.key_events = {
         Close = {
@@ -300,6 +257,55 @@ local SlideRuleWidget = InputContainer:extend({
       RenderText:renderUtf8Text(bb, x, y, face, text, true, false, Blitbuffer.COLOR_BLACK, floor(geom.column_w))
     end
     return true
+  end,
+  sync_gestures = function(self)
+    if not (Device:isTouchDevice()) then
+      return 
+    end
+    local range = Geom:new({
+      x = 0,
+      y = 0,
+      w = self.dimen.w,
+      h = self.dimen.h
+    })
+    self.ges_events = {
+      Pan = {
+        GestureRange:new({
+          ges = "pan",
+          range = range
+        })
+      },
+      HoldPan = {
+        GestureRange:new({
+          ges = "hold_pan",
+          range = range
+        })
+      },
+      PanRelease = {
+        GestureRange:new({
+          ges = "pan_release",
+          range = range
+        })
+      },
+      HoldRelease = {
+        GestureRange:new({
+          ges = "hold_release",
+          range = range
+        })
+      },
+      Swipe = {
+        GestureRange:new({
+          ges = "swipe",
+          range = range
+        })
+      },
+      Tap = {
+        GestureRange:new({
+          ges = "tap",
+          range = range
+        })
+      }
+    }
   end,
   drag = function(self, x, y)
     if not (self.layout.dragging) then
@@ -438,6 +444,7 @@ local SlideRuleWidget = InputContainer:extend({
   end,
   onCloseWidget = function(self)
     self:cancel_light_paint()
+    self:restore_rotation()
     if self.top_menu then
       self:close_top_menu()
     end
@@ -485,7 +492,44 @@ local SlideRuleWidget = InputContainer:extend({
     self.layout.cursor_angle = self.model.cursor_angle
     self.layout.global_rotation = self.model.global_rotation
     self.layout.min_tick_angle = self.model.min_tick_angle
+    self.layout.width = self.dimen.w
+    self.layout.height = self.dimen.h
+    self.layout.bottom_inset = self:readout_band_height(self.dimen.w, self.dimen.h)
     return self.layout:resize()
+  end,
+  is_landscape = function(self)
+    return Screen:getRotationMode() % 2 == 1
+  end,
+  set_landscape = function(self, landscape)
+    local mode = landscape and Screen.DEVICE_ROTATED_CLOCKWISE or Screen.DEVICE_ROTATED_UPRIGHT
+    if Screen:getRotationMode() == mode then
+      return false
+    end
+    Screen:setRotationMode(mode)
+    self.dimen = Screen:getSize()
+    self:sync_gestures()
+    self:sync_layout()
+    UIManager:setDirty(nil, "full")
+    return true
+  end,
+  toggle_landscape = function(self)
+    return self:set_landscape(not self:is_landscape())
+  end,
+  restore_rotation = function(self)
+    if not (self.original_rotation) then
+      return false
+    end
+    if self.rotation_restored then
+      return false
+    end
+    if Screen:getRotationMode() == self.original_rotation then
+      return false
+    end
+    self.rotation_restored = true
+    Screen:setRotationMode(self.original_rotation)
+    self.dimen = Screen:getSize()
+    UIManager:setDirty(nil, "full")
+    return true
   end,
   main_menu_tab = function(self)
     local ui = self.parent_ui
@@ -519,6 +563,19 @@ local SlideRuleWidget = InputContainer:extend({
       return viewer:on_settings_changed(reason)
     end
     local items = Settings.menu_items(on_change, self:settings_context())
+    table.insert(items, 3, {
+      text = _("Landscape orientation"),
+      checked_func = function()
+        return viewer:is_landscape()
+      end,
+      check_callback_closes_menu = true,
+      callback = function(menu)
+        viewer:toggle_landscape()
+        if menu then
+          return menu:closeMenu()
+        end
+      end
+    })
     for _index_0 = 1, #items do
       local item = items[_index_0]
       table.insert(settings_tab, item)

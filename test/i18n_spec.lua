@@ -23,11 +23,13 @@ local function check(name, cond, detail)
 end
 
 check("fr: Circular mode is translated", _("Circular mode") == "Mode circulaire", _("Circular mode"))
+check("fr: Landscape orientation is translated", _("Landscape orientation") == "Orientation paysage", _("Landscape orientation"))
 check("fr: Visible scales is translated", _("Visible scales") == "Échelles visibles")
 check("fr: unknown msgid falls back to gettext", _("D = 0.000") == "D = 0.000")
 
 package.loaded.gettext.current_lang = "C"
 check("C: Circular mode stays English", _("Circular mode") == "Circular mode", _("Circular mode"))
+check("C: Landscape orientation stays English", _("Landscape orientation") == "Landscape orientation")
 check("C: Visible scales stays English", _("Visible scales") == "Visible scales")
 
 if failures > 0 then

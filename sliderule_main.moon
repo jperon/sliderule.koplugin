@@ -97,6 +97,10 @@ SlideRuleWidget = InputContainer\extend {
 
   init: =>
     @dimen = Geom\new x: 0, y: 0, w: Screen\getWidth!, h: Screen\getHeight!
+    -- The landscape toggle is temporary: remember KOReader's orientation so
+    -- closing the rule puts the screen back the way it was found.
+    @original_rotation = Screen\getRotationMode!
+    @rotation_restored = false
     @menu_zones = menu_zones!
     @top_menu = nil
     @top_menu_container = nil
@@ -123,16 +127,7 @@ SlideRuleWidget = InputContainer\extend {
       band_height_cap: Screen\scaleBySize 110
       is_visible: (scale) -> scale ~= nil and model\visible scale.label
     }
-    if Device\isTouchDevice!
-      range = Geom\new x: 0, y: 0, w: Screen\getWidth!, h: Screen\getHeight!
-      @ges_events = {
-        Pan: { GestureRange\new ges: "pan", range: range }
-        HoldPan: { GestureRange\new ges: "hold_pan", range: range }
-        PanRelease: { GestureRange\new ges: "pan_release", range: range }
-        HoldRelease: { GestureRange\new ges: "hold_release", range: range }
-        Swipe: { GestureRange\new ges: "swipe", range: range }
-        Tap: { GestureRange\new ges: "tap", range: range }
-      }
+    @sync_gestures!
     if Device\hasKeys!
       @key_events = {
         Close: { { Device.input.group.Back } }
@@ -226,6 +221,20 @@ SlideRuleWidget = InputContainer\extend {
     true
 
   -- --- gestures ---------------------------------------------------------
+
+  -- Gesture ranges cover the whole screen: rebuild them after a rotation so
+  -- the rule stays fully reachable in the new orientation.
+  sync_gestures: =>
+    return unless Device\isTouchDevice!
+    range = Geom\new x: 0, y: 0, w: @dimen.w, h: @dimen.h
+    @ges_events = {
+      Pan: { GestureRange\new ges: "pan", range: range }
+      HoldPan: { GestureRange\new ges: "hold_pan", range: range }
+      PanRelease: { GestureRange\new ges: "pan_release", range: range }
+      HoldRelease: { GestureRange\new ges: "hold_release", range: range }
+      Swipe: { GestureRange\new ges: "swipe", range: range }
+      Tap: { GestureRange\new ges: "tap", range: range }
+    }
 
   drag: (x, y) =>
     unless @layout.dragging
@@ -367,6 +376,7 @@ SlideRuleWidget = InputContainer\extend {
 
   onCloseWidget: =>
     @cancel_light_paint!
+    @restore_rotation!
     @close_top_menu! if @top_menu
     @on_closed! if @on_closed
 
@@ -404,14 +414,53 @@ SlideRuleWidget = InputContainer\extend {
     UIManager\setDirty @, "partial"
 
   -- Re-point the layout at the model after a structural change (reset,
-  -- restore, mode switch) and recompute its dimensions.
+  -- restore, mode switch, rotation) and recompute it for the current screen.
   sync_layout: =>
     @layout.mode = @mode!
     @layout.rings = @model.rings
     @layout.cursor_angle = @model.cursor_angle
     @layout.global_rotation = @model.global_rotation
     @layout.min_tick_angle = @model.min_tick_angle
+    -- After a rotation the screen dimensions changed: the geometry must be
+    -- recomputed from the new width/height, not from the ones captured at
+    -- widget creation.
+    @layout.width = @dimen.w
+    @layout.height = @dimen.h
+    @layout.bottom_inset = @readout_band_height @dimen.w, @dimen.h
     @layout\resize!
+
+  -- --- orientation -------------------------------------------------------
+
+  -- KOReader's rotation constants follow LinuxFB: even modes are portrait,
+  -- odd ones landscape (framebuffer.lua, getScreenOrientation).
+  is_landscape: => Screen\getRotationMode! % 2 == 1
+
+  -- Rotate the rule between portrait and landscape. The screen size is read
+  -- again once rotated, so the layout uses the new width and height, and the
+  -- full repaint clears the old orientation.
+  set_landscape: (landscape) =>
+    mode = landscape and Screen.DEVICE_ROTATED_CLOCKWISE or Screen.DEVICE_ROTATED_UPRIGHT
+    return false if Screen\getRotationMode! == mode
+    Screen\setRotationMode mode
+    @dimen = Screen\getSize!
+    @sync_gestures!
+    @sync_layout!
+    UIManager\setDirty nil, "full"
+    true
+
+  toggle_landscape: => @set_landscape not @is_landscape!
+
+  -- Leave KOReader in the orientation it had before the rule opened: a
+  -- landscape rule must not keep the whole reader sideways.
+  restore_rotation: =>
+    return false unless @original_rotation
+    return false if @rotation_restored
+    return false if Screen\getRotationMode! == @original_rotation
+    @rotation_restored = true
+    Screen\setRotationMode @original_rotation
+    @dimen = Screen\getSize!
+    UIManager\setDirty nil, "full"
+    true
 
   -- KOReader's own "main" tab, from the UI that opened the viewer. FileManager
   -- and ReaderUI register their history/collection widgets with `ui = self`;
@@ -437,6 +486,19 @@ SlideRuleWidget = InputContainer\extend {
     }
     on_change = (reason) -> viewer\on_settings_changed reason
     items = Settings.menu_items on_change, @settings_context!
+    -- The orientation toggle is specific to the open viewer (it rotates the
+    -- screen and restores the original orientation on close), so it is not
+    -- part of the shared Tools settings. It sits right after "Circular mode"
+    -- (Reset is the first entry), and closes the menu: a rotation invalidates
+    -- the menu's geometry.
+    table.insert items, 3, {
+      text: _("Landscape orientation")
+      checked_func: -> viewer\is_landscape!
+      check_callback_closes_menu: true
+      callback: (menu) ->
+        viewer\toggle_landscape!
+        menu\closeMenu! if menu
+    }
     for item in *items
       table.insert settings_tab, item
     table.insert settings_tab, {

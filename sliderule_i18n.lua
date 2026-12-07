@@ -6,6 +6,7 @@ local FR = {
   ["Settings"] = "Paramètres",
   ["Reset"] = "Réinitialiser",
   ["Circular mode"] = "Mode circulaire",
+  ["Landscape orientation"] = "Orientation paysage",
   ["Visible scales"] = "Échelles visibles",
   ["Add a custom scale…"] = "Ajouter une échelle personnalisée…",
   ["Add a custom scale"] = "Ajouter une échelle personnalisée",
