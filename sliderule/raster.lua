@@ -1,7 +1,7 @@
-local abs, floor, max, min
+local abs, ceil, floor, max, min, sqrt
 do
   local _obj_0 = math
-  abs, floor, max, min = _obj_0.abs, _obj_0.floor, _obj_0.max, _obj_0.min
+  abs, ceil, floor, max, min, sqrt = _obj_0.abs, _obj_0.ceil, _obj_0.floor, _obj_0.max, _obj_0.min, _obj_0.sqrt
 end
 local round
 round = function(v)
@@ -109,6 +109,72 @@ raster_segment = function(x1, y1, x2, y2, thickness)
   flush()
   return rects
 end
+local raster_disc
+raster_disc = function(cx, cy, r)
+  local rects = { }
+  if not (r > 0) then
+    return rects
+  end
+  cx, cy = round(cx), round(cy)
+  local r2 = r * r
+  local n = floor(r)
+  for dy = -n, n do
+    local hw = floor(sqrt(r2 - dy * dy))
+    rects[#rects + 1] = {
+      x = cx - hw,
+      y = cy + dy,
+      w = 2 * hw + 1,
+      h = 1
+    }
+  end
+  return rects
+end
+local raster_annulus
+raster_annulus = function(cx, cy, r_outer, r_inner)
+  local rects = { }
+  if not (r_outer > 0) then
+    return rects
+  end
+  if r_inner < 0 then
+    r_inner = 0
+  end
+  cx, cy = round(cx), round(cy)
+  local outer2 = r_outer * r_outer
+  local inner2 = r_inner * r_inner
+  local n = floor(r_outer)
+  for dy = -n, n do
+    local d2 = dy * dy
+    local hw = floor(sqrt(outer2 - d2))
+    if d2 < inner2 then
+      local k = ceil(sqrt(inner2 - d2))
+      if k <= hw then
+        local len = hw - k + 1
+        rects[#rects + 1] = {
+          x = cx - hw,
+          y = cy + dy,
+          w = len,
+          h = 1
+        }
+        rects[#rects + 1] = {
+          x = cx + k,
+          y = cy + dy,
+          w = len,
+          h = 1
+        }
+      end
+    else
+      rects[#rects + 1] = {
+        x = cx - hw,
+        y = cy + dy,
+        w = 2 * hw + 1,
+        h = 1
+      }
+    end
+  end
+  return rects
+end
 return {
-  raster_segment = raster_segment
+  raster_segment = raster_segment,
+  raster_disc = raster_disc,
+  raster_annulus = raster_annulus
 }

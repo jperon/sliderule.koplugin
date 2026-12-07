@@ -12,8 +12,17 @@
 --
 -- Coordinates are rounded to the nearest integer and rectangles are all
 -- non-empty (w, h >= 1). w is rounded too and clamped to at least 1.
+--
+-- Circles are rasterized the same way, one height-1 rectangle per row of
+-- pixels whose centre lies inside the circle (no table per pixel):
+--
+--   raster_disc(cx, cy, r)               -> { {x, y, w, h=1}, ... }
+--   raster_annulus(cx, cy, r_out, r_in)  -> { {x, y, w, h=1}, ... }
+--
+-- The annulus is the disc minus the open hole: a row crossing the hole gives
+-- two rectangles (one on each side), a single one otherwise.
 
-import abs, floor, max, min from math
+import abs, ceil, floor, max, min, sqrt from math
 
 round = (v) -> floor v + 0.5
 
@@ -71,6 +80,46 @@ raster_segment = (x1, y1, x2, y2, thickness = 1) ->
   flush!
   rects
 
+-- One horizontal run per row for a disc: every pixel of the row whose centre
+-- is at distance <= r from the centre. Rows are scanned, never pixels, so the
+-- cost is linear in the diameter.
+raster_disc = (cx, cy, r) ->
+  rects = {}
+  return rects unless r > 0
+  cx, cy = round(cx), round(cy)
+  r2 = r * r
+  n = floor r
+  for dy = -n, n
+    hw = floor sqrt(r2 - dy * dy)
+    rects[#rects + 1] = { x: cx - hw, y: cy + dy, w: 2 * hw + 1, h: 1 }
+  rects
+
+-- Same rows, minus the open hole of radius r_inner: where the row crosses the
+-- hole it is split into a left and a right run.
+raster_annulus = (cx, cy, r_outer, r_inner) ->
+  rects = {}
+  return rects unless r_outer > 0
+  r_inner = 0 if r_inner < 0
+  cx, cy = round(cx), round(cy)
+  outer2 = r_outer * r_outer
+  inner2 = r_inner * r_inner
+  n = floor r_outer
+  for dy = -n, n
+    d2 = dy * dy
+    hw = floor sqrt(outer2 - d2)
+    if d2 < inner2
+      -- First pixel centre outside the hole on this row.
+      k = ceil sqrt(inner2 - d2)
+      if k <= hw
+        len = hw - k + 1
+        rects[#rects + 1] = { x: cx - hw, y: cy + dy, w: len, h: 1 }
+        rects[#rects + 1] = { x: cx + k, y: cy + dy, w: len, h: 1 }
+    else
+      rects[#rects + 1] = { x: cx - hw, y: cy + dy, w: 2 * hw + 1, h: 1 }
+  rects
+
 return {
   :raster_segment
+  :raster_disc
+  :raster_annulus
 }

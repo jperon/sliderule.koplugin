@@ -240,6 +240,54 @@ do
   -- degenerate segment: a single point is a w x w square
   local p = raster.raster_segment(5, 5, 5, 5, 2)
   check("raster: single point", #p == 1 and p[1].x == 5 and p[1].y == 5 and p[1].w == 2 and p[1].h == 2)
+
+  -- circles: height-1 rows, disjoint rectangles
+  local function rows_disjoint(list)
+    local rows = {}
+    for _, r in ipairs(list) do
+      if r.h ~= 1 or r.w < 1 then
+        return false, "bad rect"
+      end
+      rows[r.y] = rows[r.y] or {}
+      for _, q in ipairs(rows[r.y]) do
+        if r.x <= q.x + q.w - 1 and q.x <= r.x + r.w - 1 then
+          return false, "overlap at row " .. r.y
+        end
+      end
+      rows[r.y][#rows[r.y] + 1] = r
+    end
+    return true
+  end
+
+  local disc = raster.raster_disc(100, 100, 50)
+  local area = 0
+  for _, r in ipairs(disc) do
+    area = area + r.w * r.h
+  end
+  local target = math.pi * 50 * 50
+  check("raster: disc area within 2% of pi r^2",
+    math.abs(area - target) <= 0.02 * target, area)
+  check("raster: disc is one height-1 rect per row", #disc == 101 and rows_disjoint(disc), #disc)
+
+  local ann = raster.raster_annulus(100, 100, 60, 40)
+  local hole_empty, inside_outer = true, true
+  for _, r in ipairs(ann) do
+    for x = r.x, r.x + r.w - 1 do
+      local dx, dy = x - 100, r.y - 100
+      local d2 = dx * dx + dy * dy
+      if d2 < 40 * 40 then hole_empty = false end
+      if d2 > 60 * 60 then inside_outer = false end
+    end
+  end
+  check("raster: annulus leaves the hole empty", hole_empty)
+  check("raster: annulus stays inside the outer circle", inside_outer)
+  check("raster: annulus rects are height-1 and disjoint", rows_disjoint(ann))
+  local per_row = {}
+  for _, r in ipairs(ann) do
+    per_row[r.y] = (per_row[r.y] or 0) + 1
+  end
+  check("raster: annulus splits rows crossing the hole",
+    per_row[100] == 2 and per_row[100 - 55] == 1)
 end
 
 -- ---------------------------------------------------------------------------

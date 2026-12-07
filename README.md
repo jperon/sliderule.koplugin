@@ -202,10 +202,13 @@ bande de lectures en bas de l'écran dans les deux modes.
 
 ### `sliderule.raster`
 
-Rasterisation d'un segment épais en rectangles entiers, pure elle aussi :
+Rasterisation d'un segment épais et de cercles en rectangles entiers, pure
+elle aussi :
 
 ```
-raster_segment(x1, y1, x2, y2, w) -> {{x, y, w, h}, ...}
+raster_segment(x1, y1, x2, y2, w)       -> {{x, y, w, h}, ...}
+raster_disc(cx, cy, r)                  -> {{x, y, w, h=1}, ...}
+raster_annulus(cx, cy, r_outer, r_inner) -> {{x, y, w, h=1}, ...}
 ```
 
 Les pixels de Bresenham (extrémités comprises) sont couverts par des carrés
@@ -214,6 +217,13 @@ vertical donne un seul rectangle, une diagonale un rectangle par pas. Un
 moteur qui ne sait peindre que des rectangles alignés sur les axes peut donc
 tracer toutes les graduations. Les coordonnées et l'épaisseur sont arrondies à
 l'entier, l'épaisseur est au minimum 1.
+
+Un disque est balayé ligne par ligne (jamais pixel par pixel) : un rectangle de
+hauteur 1 par ligne de centres de pixels situés à distance ≤ `r`. L'anneau est
+ce disque privé du trou ouvert de rayon `r_inner` : une ligne qui traverse le
+trou donne deux rectangles, un seul sinon. C'est ce qui remplace les appels
+lents à `Blitbuffer:paintCircle` pour les disques pleins et les traits épais
+dans la couche KOReader.
 
 ### Couche KOReader
 

@@ -15,7 +15,7 @@ Font = require "ui/font"
 RenderText = require "ui/rendertext"
 
 import floor, max from math
-import raster_segment from require "sliderule.raster"
+import raster_segment, raster_disc, raster_annulus from require "sliderule.raster"
 
 -- Symbolic e-ink gray in [0, 1] -> 8-bit gray. Values that already are a
 -- Blitbuffer color pass through unchanged; nil means black.
@@ -33,10 +33,20 @@ paint_line = (bb, prim) ->
 
 paint_circle = (bb, prim) ->
   color = to_color prim.color
-  -- w = 0 means a filled disc: paintCircle fills the disc when its stroke
-  -- width is omitted (it would draw only the axles with an explicit 0).
-  stroke = if prim.w and prim.w > 0 then prim.w else nil
-  bb\paintCircle prim.cx, prim.cy, prim.r, color, stroke
+  w = prim.w or 0
+  if w <= 0
+    -- Filled disc: Blitbuffer:paintCircle fills it only when the stroke is
+    -- omitted, and it is slow, so paint the rasterized rows instead.
+    for rect in *raster_disc prim.cx, prim.cy, prim.r
+      bb\paintRect rect.x, rect.y, rect.w, rect.h, color
+  elseif w > 2
+    -- Thick stroke: the ring between r - w/2 and r + w/2, where paintCircle
+    -- is the slowest.
+    for rect in *raster_annulus prim.cx, prim.cy, prim.r + w / 2, prim.r - w / 2
+      bb\paintRect rect.x, rect.y, rect.w, rect.h, color
+  else
+    -- Thin stroke: paintCircle stays exact (and cheap) there.
+    bb\paintCircle prim.cx, prim.cy, prim.r, color, w
 
 paint_text = (bb, prim) ->
   text = tostring prim.text

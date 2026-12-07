@@ -6,8 +6,11 @@ do
   local _obj_0 = math
   floor, max = _obj_0.floor, _obj_0.max
 end
-local raster_segment
-raster_segment = require("sliderule.raster").raster_segment
+local raster_segment, raster_disc, raster_annulus
+do
+  local _obj_0 = require("sliderule.raster")
+  raster_segment, raster_disc, raster_annulus = _obj_0.raster_segment, _obj_0.raster_disc, _obj_0.raster_annulus
+end
 local to_color
 to_color = function(gray)
   if not (type(gray) == "number") then
@@ -33,13 +36,22 @@ end
 local paint_circle
 paint_circle = function(bb, prim)
   local color = to_color(prim.color)
-  local stroke
-  if prim.w and prim.w > 0 then
-    stroke = prim.w
+  local w = prim.w or 0
+  if w <= 0 then
+    local _list_0 = raster_disc(prim.cx, prim.cy, prim.r)
+    for _index_0 = 1, #_list_0 do
+      local rect = _list_0[_index_0]
+      bb:paintRect(rect.x, rect.y, rect.w, rect.h, color)
+    end
+  elseif w > 2 then
+    local _list_0 = raster_annulus(prim.cx, prim.cy, prim.r + w / 2, prim.r - w / 2)
+    for _index_0 = 1, #_list_0 do
+      local rect = _list_0[_index_0]
+      bb:paintRect(rect.x, rect.y, rect.w, rect.h, color)
+    end
   else
-    stroke = nil
+    return bb:paintCircle(prim.cx, prim.cy, prim.r, color, w)
   end
-  return bb:paintCircle(prim.cx, prim.cy, prim.r, color, stroke)
 end
 local paint_text
 paint_text = function(bb, prim)
