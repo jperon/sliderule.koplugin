@@ -104,6 +104,37 @@ save_state = function(model, flat)
   settings:saveSetting("flat", flat and true or false)
   return settings:flush()
 end
+local force_software_rotation
+force_software_rotation = function()
+  if not (Device:isAndroid()) then
+    return false
+  end
+  local ok, android = pcall(require, "android")
+  if not (ok and android and android.hasNativeRotation) then
+    return false
+  end
+  local native
+  ok, native = pcall(android.hasNativeRotation)
+  return ok and native == true
+end
+local rotate_screen
+rotate_screen = function(mode)
+  if force_software_rotation() then
+    require("ffi/framebuffer").setRotationMode(Screen, mode)
+  else
+    Screen:setRotationMode(mode)
+  end
+  return mode
+end
+local software_rotation
+software_rotation = function()
+  local mode = Screen.cur_rotation_mode
+  if mode == nil then
+    return Screen:getRotationMode()
+  else
+    return mode
+  end
+end
 local SlideRuleWidget = InputContainer:extend({
   covers_fullscreen = true,
   init = function(self)
@@ -113,7 +144,7 @@ local SlideRuleWidget = InputContainer:extend({
       w = Screen:getWidth(),
       h = Screen:getHeight()
     })
-    self.original_rotation = Screen:getRotationMode()
+    self.original_rotation = software_rotation()
     self.rotation_restored = false
     self.menu_zones = menu_zones()
     self.top_menu = nil
@@ -498,14 +529,14 @@ local SlideRuleWidget = InputContainer:extend({
     return self.layout:resize()
   end,
   is_landscape = function(self)
-    return Screen:getRotationMode() % 2 == 1
+    return software_rotation() % 2 == 1
   end,
   set_landscape = function(self, landscape)
     local mode = landscape and Screen.DEVICE_ROTATED_CLOCKWISE or Screen.DEVICE_ROTATED_UPRIGHT
-    if Screen:getRotationMode() == mode then
+    if software_rotation() == mode then
       return false
     end
-    Screen:setRotationMode(mode)
+    rotate_screen(mode)
     self.dimen = Screen:getSize()
     self:sync_gestures()
     self:sync_layout()
@@ -515,6 +546,13 @@ local SlideRuleWidget = InputContainer:extend({
   toggle_landscape = function(self)
     return self:set_landscape(not self:is_landscape())
   end,
+  onScreenResize = function(self, dimen)
+    self.dimen = dimen or Screen:getSize()
+    self:sync_gestures()
+    self:sync_layout()
+    UIManager:setDirty(nil, "full")
+    return true
+  end,
   restore_rotation = function(self)
     if not (self.original_rotation) then
       return false
@@ -522,11 +560,11 @@ local SlideRuleWidget = InputContainer:extend({
     if self.rotation_restored then
       return false
     end
-    if Screen:getRotationMode() == self.original_rotation then
+    if software_rotation() == self.original_rotation then
       return false
     end
     self.rotation_restored = true
-    Screen:setRotationMode(self.original_rotation)
+    rotate_screen(self.original_rotation)
     self.dimen = Screen:getSize()
     UIManager:setDirty(nil, "full")
     return true

@@ -90,6 +90,37 @@ save_state = (model, flat) ->
   settings\saveSetting "flat", flat and true or false
   settings\flush!
 
+-- --- orientation helpers ---------------------------------------------------
+
+-- Some Android e-readers ignore the requested orientation (the system forces
+-- NOSENSOR): the native path changes nothing and Screen:getRotationMode never
+-- moves. On those, rotate the blitbuffer ourselves like KOReader does on Linux
+-- e-ink devices.
+force_software_rotation = ->
+  return false unless Device\isAndroid!
+  ok, android = pcall require, "android"
+  return false unless ok and android and android.hasNativeRotation
+  ok, native = pcall android.hasNativeRotation
+  ok and native == true
+
+rotate_screen = (mode) ->
+  if force_software_rotation!
+    -- framebuffer_android:setRotationMode would ask the system again. Call
+    -- the generic framebuffer method it falls back to without native
+    -- rotation: Screen.parent is the Android framebuffer itself, so reach
+    -- the generic class directly.
+    require("ffi/framebuffer").setRotationMode Screen, mode
+  else
+    Screen\setRotationMode mode
+  mode
+
+-- Rotation used by the layout and the touch translation. On Android the
+-- native orientation can stay 0 even after a successful request, so read the
+-- software rotation (cur_rotation_mode) instead of getRotationMode.
+software_rotation = ->
+  mode = Screen.cur_rotation_mode
+  if mode == nil then Screen\getRotationMode! else mode
+
 -- Full-screen slide rule. InputContainer gives us the gesture dispatch
 -- (ges_events / on* handlers); painting is done directly on the Blitbuffer.
 SlideRuleWidget = InputContainer\extend {
@@ -97,9 +128,9 @@ SlideRuleWidget = InputContainer\extend {
 
   init: =>
     @dimen = Geom\new x: 0, y: 0, w: Screen\getWidth!, h: Screen\getHeight!
-    -- The landscape toggle is temporary: remember KOReader's orientation so
+    -- The landscape toggle is temporary: remember the current rotation so
     -- closing the rule puts the screen back the way it was found.
-    @original_rotation = Screen\getRotationMode!
+    @original_rotation = software_rotation!
     @rotation_restored = false
     @menu_zones = menu_zones!
     @top_menu = nil
@@ -432,16 +463,17 @@ SlideRuleWidget = InputContainer\extend {
   -- --- orientation -------------------------------------------------------
 
   -- KOReader's rotation constants follow LinuxFB: even modes are portrait,
-  -- odd ones landscape (framebuffer.lua, getScreenOrientation).
-  is_landscape: => Screen\getRotationMode! % 2 == 1
+  -- odd ones landscape (framebuffer.lua, getScreenOrientation). Read the
+  -- software rotation: Android's native one may never change on some devices.
+  is_landscape: => software_rotation! % 2 == 1
 
   -- Rotate the rule between portrait and landscape. The screen size is read
   -- again once rotated, so the layout uses the new width and height, and the
   -- full repaint clears the old orientation.
   set_landscape: (landscape) =>
     mode = landscape and Screen.DEVICE_ROTATED_CLOCKWISE or Screen.DEVICE_ROTATED_UPRIGHT
-    return false if Screen\getRotationMode! == mode
-    Screen\setRotationMode mode
+    return false if software_rotation! == mode
+    rotate_screen mode
     @dimen = Screen\getSize!
     @sync_gestures!
     @sync_layout!
@@ -450,14 +482,23 @@ SlideRuleWidget = InputContainer\extend {
 
   toggle_landscape: => @set_landscape not @is_landscape!
 
+  -- A rotation can also arrive from the system as a resize: refresh the
+  -- cached dimensions and everything derived from them, then repaint.
+  onScreenResize: (dimen) =>
+    @dimen = dimen or Screen\getSize!
+    @sync_gestures!
+    @sync_layout!
+    UIManager\setDirty nil, "full"
+    true
+
   -- Leave KOReader in the orientation it had before the rule opened: a
   -- landscape rule must not keep the whole reader sideways.
   restore_rotation: =>
     return false unless @original_rotation
     return false if @rotation_restored
-    return false if Screen\getRotationMode! == @original_rotation
+    return false if software_rotation! == @original_rotation
     @rotation_restored = true
-    Screen\setRotationMode @original_rotation
+    rotate_screen @original_rotation
     @dimen = Screen\getSize!
     UIManager\setDirty nil, "full"
     true
