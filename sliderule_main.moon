@@ -20,8 +20,8 @@ Time = require "ui/time"
 TouchMenu = require "ui/widget/touchmenu"
 UIManager = require "ui/uimanager"
 WidgetContainer = require "ui/widget/container/widgetcontainer"
-_ = require "gettext"
 
+import _ from require "sliderule_i18n"
 import ceil, floor, max from math
 import new_model from require "sliderule.model"
 import new_layout from require "sliderule.geometry"

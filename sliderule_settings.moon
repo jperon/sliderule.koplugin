@@ -13,7 +13,8 @@
 MultiInputDialog = require "ui/widget/multiinputdialog"
 InfoMessage = require "ui/widget/infomessage"
 UIManager = require "ui/uimanager"
-_ = require "gettext"
+
+import _ from require "sliderule_i18n"
 
 show_error = (text) ->
   UIManager\show InfoMessage\new{ text: tostring text }
@@ -101,9 +102,9 @@ remove_items = (ctx, on_change) ->
     items = { { text: _("No custom scale to remove"), enabled: false } }
   items
 
--- Every label goes through gettext as an English msgid, like score.koplugin:
--- KOReader's catalog supplies the French text when it has an entry, otherwise
--- the msgid is shown unchanged. Never hardcode a French label here.
+-- Every label goes through sliderule_i18n as an English msgid: the module
+-- supplies the French text when KOReader runs in French, otherwise gettext's
+-- catalog (or the msgid itself) is shown. Never hardcode a French label here.
 
 menu_items = (on_change, ctx) ->
   on_change = (->) unless on_change

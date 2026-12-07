@@ -15,7 +15,8 @@ local Time = require("ui/time")
 local TouchMenu = require("ui/widget/touchmenu")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
-local _ = require("gettext")
+local _
+_ = require("sliderule_i18n")._
 local ceil, floor, max
 do
   local _obj_0 = math

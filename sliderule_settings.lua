@@ -1,7 +1,8 @@
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
-local _ = require("gettext")
+local _
+_ = require("sliderule_i18n")._
 local show_error
 show_error = function(text)
   return UIManager:show(InfoMessage:new({
