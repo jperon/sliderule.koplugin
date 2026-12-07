@@ -11,6 +11,7 @@ local LuaSettings = require("luasettings")
 local RenderText = require("ui/rendertext")
 local Settings = require("sliderule_settings")
 local TextWidget = require("ui/widget/textwidget")
+local Time = require("ui/time")
 local TouchMenu = require("ui/widget/touchmenu")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
@@ -40,6 +41,7 @@ local DEFAULT_MENU_ZONE_EXT = {
   w = 2 / 4,
   h = 1 / 5
 }
+local LIGHT_REPAINT_INTERVAL = 0.08
 local read_menu_zone
 read_menu_zone = function(key, fallback)
   local defaults = _G.G_defaults
@@ -113,6 +115,11 @@ local SlideRuleWidget = InputContainer:extend({
     self.top_menu = nil
     self.top_menu_container = nil
     self.last_top_tab = 1
+    self.light_paint_pending = false
+    self.last_light_paint = nil
+    self.light_paint_task = function()
+      return self:light_paint_tick()
+    end
     self.model = new_model()
     if type(self.model_data) == "table" then
       self.model:restore(self.model_data)
@@ -213,7 +220,9 @@ local SlideRuleWidget = InputContainer:extend({
       self.layout:resize()
     end
     bb:fill(Blitbuffer.COLOR_WHITE)
-    paint(bb, self.layout:primitives())
+    paint(bb, self.layout:primitives({
+      light = self.layout.dragging and true or false
+    }))
     return self:paint_readout(bb)
   end,
   readout_line_metrics = function(self)
@@ -293,15 +302,46 @@ local SlideRuleWidget = InputContainer:extend({
         return 
       end
       self.layout:down(x, y)
+      self.last_light_paint = nil
     end
     self.layout:move(x, y)
     self:pull_state()
+    return self:request_light_paint()
+  end,
+  request_light_paint = function(self)
+    if self.light_paint_pending then
+      return 
+    end
+    local delay = 0
+    if self.last_light_paint then
+      local elapsed = Time.to_s(Time.since(self.last_light_paint))
+      delay = max(0, LIGHT_REPAINT_INTERVAL - elapsed)
+    end
+    self.light_paint_pending = true
+    return UIManager:scheduleIn(delay, self.light_paint_task)
+  end,
+  light_paint_tick = function(self)
+    self.light_paint_pending = false
+    self.last_light_paint = Time.now()
+    if not (self.layout.dragging) then
+      return 
+    end
     return UIManager:setDirty(self, "ui")
   end,
-  finish_drag = function(self)
+  cancel_light_paint = function(self)
+    if self.light_paint_pending then
+      UIManager:unschedule(self.light_paint_task)
+      self.light_paint_pending = false
+    end
+  end,
+  finish_drag = function(self, x, y)
+    if self.layout.dragging and x ~= nil and y ~= nil then
+      self.layout:move(x, y)
+    end
     self.ignore_pan = false
     self.layout:up()
     self:pull_state()
+    self:cancel_light_paint()
     return UIManager:setDirty(self, "partial")
   end,
   pull_state = function(self)
@@ -317,11 +357,11 @@ local SlideRuleWidget = InputContainer:extend({
     return true
   end,
   onPanRelease = function(self, arg, ges)
-    self:finish_drag()
+    self:finish_drag(ges.pos.x, ges.pos.y)
     return true
   end,
   onHoldRelease = function(self, arg, ges)
-    self:finish_drag()
+    self:finish_drag(ges.pos.x, ges.pos.y)
     return true
   end,
   onTap = function(self, arg, ges)
@@ -365,6 +405,7 @@ local SlideRuleWidget = InputContainer:extend({
     return true
   end,
   onCloseWidget = function(self)
+    self:cancel_light_paint()
     if self.top_menu then
       self:close_top_menu()
     end

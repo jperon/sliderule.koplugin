@@ -8,7 +8,10 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
 
 - **Glisser** sur un anneau rotatif tourne cet anneau ; glisser dans le vide
   central tourne toute la règle ; glisser sur le reste déplace le curseur.
-  Le tap place le curseur à l'angle touché.
+  Le tap place le curseur à l'angle touché. Pendant le glissement l'écran
+  n'est rafraîchi qu'au plus ~12 fois par seconde avec un aperçu rapide
+  (contours et graduations majeures) ; au lâcher, la règle s'arrête à la
+  position du doigt et est redessinée en entier une seule fois.
 - **Menu** : un tap dans la zone de menu de KOReader (bande du haut, comme
   dans le lecteur) ouvre le menu du haut ; la touche Menu l'ouvre aussi. Son
   onglet « Slide rule » regroupe tous les réglages : réinitialiser, mode

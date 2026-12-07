@@ -16,6 +16,7 @@ LuaSettings = require "luasettings"
 RenderText = require "ui/rendertext"
 Settings = require "sliderule_settings"
 TextWidget = require "ui/widget/textwidget"
+Time = require "ui/time"
 TouchMenu = require "ui/widget/touchmenu"
 UIManager = require "ui/uimanager"
 WidgetContainer = require "ui/widget/container/widgetcontainer"
@@ -31,6 +32,11 @@ SETTINGS_NAME = "sliderule.lua"
 
 DEFAULT_MENU_ZONE = {x: 0, y: 0, w: 1, h: 1 / 8}
 DEFAULT_MENU_ZONE_EXT = {x: 1 / 4, y: 0, w: 2 / 4, h: 1 / 5}
+
+-- While a drag is active, pan events only update the layout state: at most one
+-- light repaint is queued per LIGHT_REPAINT_INTERVAL seconds (UIManager:scheduleIn
+-- takes seconds). The release cancels it and paints the full rule once.
+LIGHT_REPAINT_INTERVAL = 0.08
 
 -- KOReader's own menu tap zones, as ratios of the screen. They are read from
 -- G_defaults at runtime so a user who customised them in "Advanced settings"
@@ -88,6 +94,11 @@ SlideRuleWidget = InputContainer\extend {
     @top_menu = nil
     @top_menu_container = nil
     @last_top_tab = 1
+    @light_paint_pending = false
+    @last_light_paint = nil
+    -- UIManager calls scheduled actions as plain functions: keep one stable
+    -- wrapper per widget so unschedule can find it again.
+    @light_paint_task = -> @light_paint_tick!
     @model = new_model!
     @model\restore @model_data if type(@model_data) == "table"
     @flat = @flat == true
@@ -136,7 +147,9 @@ SlideRuleWidget = InputContainer\extend {
       @layout.bottom_inset = band
       @layout\resize!
     bb\fill Blitbuffer.COLOR_WHITE
-    paint bb, @layout\primitives!
+    -- During a drag only the fast preview is painted; the release triggers
+    -- one full render with the final position.
+    paint bb, @layout\primitives{ light: @layout.dragging and true or false }
     @paint_readout bb
 
   -- --- readout ----------------------------------------------------------
@@ -212,16 +225,47 @@ SlideRuleWidget = InputContainer\extend {
         @ignore_pan = true
         return
       @layout\down x, y
+      -- A fresh gesture paints its first preview immediately.
+      @last_light_paint = nil
     @layout\move x, y
     @pull_state!
-    -- One "ui" refresh per pan event at most: the queue collapses repeated
-    -- events anyway, and "ui" is the cheap e-ink waveform for this.
+    -- A pan event is cheap state only: the pending light repaint, at most one
+    -- per LIGHT_REPAINT_INTERVAL, reads the latest position when it runs.
+    @request_light_paint!
+
+  -- Coalesce pan events into one queued light repaint. UIManager tasks are
+  -- scheduled in seconds; Time.now() is KOReader's monotonic clock
+  -- (frontend/ui/time.lua:300) and Time.to_s() converts an fts back to seconds.
+  request_light_paint: =>
+    return if @light_paint_pending
+    delay = 0
+    if @last_light_paint
+      elapsed = Time.to_s(Time.since(@last_light_paint))
+      delay = max 0, LIGHT_REPAINT_INTERVAL - elapsed
+    @light_paint_pending = true
+    UIManager\scheduleIn delay, @light_paint_task
+
+  light_paint_tick: =>
+    @light_paint_pending = false
+    @last_light_paint = Time.now!
+    -- Released meanwhile: the release repaint is already a full render.
+    return unless @layout.dragging
     UIManager\setDirty @, "ui"
 
-  finish_drag: =>
+  cancel_light_paint: =>
+    if @light_paint_pending
+      UIManager\unschedule @light_paint_task
+      @light_paint_pending = false
+
+  -- The finger is up: stop at its release position, drop any queued preview
+  -- and render the full rule exactly once.
+  finish_drag: (x, y) =>
+    if @layout.dragging and x ~= nil and y ~= nil
+      @layout\move x, y
     @ignore_pan = false
     @layout\up!
     @pull_state!
+    @cancel_light_paint!
     UIManager\setDirty @, "partial"
 
   -- The layout mutates ring tables in place (shared with the model); the
@@ -239,11 +283,11 @@ SlideRuleWidget = InputContainer\extend {
     true
 
   onPanRelease: (arg, ges) =>
-    @finish_drag!
+    @finish_drag ges.pos.x, ges.pos.y
     true
 
   onHoldRelease: (arg, ges) =>
-    @finish_drag!
+    @finish_drag ges.pos.x, ges.pos.y
     true
 
   onTap: (arg, ges) =>
@@ -281,6 +325,7 @@ SlideRuleWidget = InputContainer\extend {
     true
 
   onCloseWidget: =>
+    @cancel_light_paint!
     @close_top_menu! if @top_menu
     @on_closed! if @on_closed
 
