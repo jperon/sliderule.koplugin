@@ -315,18 +315,21 @@ do
   check("geometry: light preview keeps the cursor", has_cursor(light_preview))
   check("geometry: full preview keeps the cursor", has_cursor(full_preview))
 
-  -- The rings share the whole disc (minus the readout band): the innermost
-  -- inner radius must be a small fraction of the available radius.
-  check("geometry: rings fill the disc",
-    (layout.outer_radius - r1.inner) >= 0.9 * layout.outer_radius,
-    ("ring 1 inner %s, radius %s"):format(r1.inner, layout.outer_radius))
+  -- Reference layout: ringWidth = outerRadius / (nCircles * 1.5 + 1), the
+  -- remainder of the disc being the central hub (kept empty for the
+  -- global-rotation drag).
+  check("geometry: reference ring width",
+    close(layout.ring_width, layout.outer_radius / (#m.rings * 1.5 + 1)),
+    ("ring width %s, radius %s"):format(layout.ring_width, layout.outer_radius))
+  check("geometry: central hub is kept", r1.inner > layout.ring_width,
+    ("ring 1 inner %s, ring width %s"):format(r1.inner, layout.ring_width))
   local banded = geometry.new_layout({ width = 400, height = 400, bottom_inset = 80, rings = m.rings })
   check("geometry: readout band shrinks the circular area",
     close(banded.cy, 160) and banded.outer_radius <= 160 - 8,
     ("cy %s radius %s"):format(banded.cy, banded.outer_radius))
 
   -- Tick length is proportional to the ring thickness: major > medium >
-  -- minor, and even the minor ones stay visible.
+  -- minor, and even the minor ones stay visible (reference cap: 20 px).
   local longest = {}
   for _, p in ipairs(prims) do
     if p.kind == "line" then
@@ -337,16 +340,135 @@ do
   end
   local major, medium, minor = longest["2.5"] or 0, longest["1.2"] or 0, longest["0.8"] or 0
   check("geometry: circular ticks scale with the ring",
-    major > medium and medium > minor and minor > 8,
+    major > medium and medium > minor and minor >= 8 - 1e-6,
     ("major %s medium %s minor %s"):format(major, medium, minor))
+  check("geometry: circular ticks are capped at 20 px", major <= 20 + 1e-6, major)
+
+  -- Each scale's graduations stay inside its own ring and grow toward the
+  -- ring interior from their baseline: a scale on the outer edge points
+  -- inward (radius decreases), one on the inner edge points outward
+  -- (reference _drawScale, tickDir).
+  local function radius_at(l, x, y)
+    return math.sqrt((x - l.cx) ^ 2 + (y - l.cy) ^ 2)
+  end
+  local function tick_lines(l)
+    local out = {}
+    for _, p in ipairs(l:primitives()) do
+      if p.kind == "line" and p.color ~= geometry.colors.cursor then
+        out[#out + 1] = p
+      end
+    end
+    return out
+  end
+  local function one_side_layout(side)
+    local ring = { rotatable = false, rotation = 0 }
+    ring[side] = scales.scale_by_label("D")
+    return geometry.new_layout({ width = 1072, height = 1448, rings = { ring } })
+  end
+  for _, side in ipairs({ "outer", "inner" }) do
+    local l = one_side_layout(side)
+    local rr = l:ring_radii(1)
+    local ok, detail = true, ""
+    for _, p in ipairs(tick_lines(l)) do
+      local r1 = radius_at(l, p.x1, p.y1)
+      local r2 = radius_at(l, p.x2, p.y2)
+      local inside = r1 >= rr.inner - 0.5 and r1 <= rr.outer + 0.5
+        and r2 >= rr.inner - 0.5 and r2 <= rr.outer + 0.5
+      local direction = (side == "outer" and r2 < r1) or (side == "inner" and r2 > r1)
+      if not (inside and direction) then
+        ok = false
+        detail = ("%s: %s -> %s (ring %s..%s)"):format(side, r1, r2, rr.inner, rr.outer)
+      end
+    end
+    check(("geometry: %s-edge ticks stay in the ring and grow into it"):format(side),
+      ok, detail)
+  end
+
+  -- No two text primitives of the same ring may overlap. Text is centered on
+  -- its anchor and never rotated by the painter, so an axis-aligned box of
+  -- #text * size * 0.6 by size is a fair approximation.
+  local function text_overlap(l)
+    local boxes = {}
+    for _, p in ipairs(l:primitives()) do
+      if p.kind == "text" then
+        local half_w = #p.text * p.size * 0.6 / 2
+        local half_h = p.size / 2
+        local r = radius_at(l, p.x, p.y)
+        local ring = 0
+        for i = 1, #l.rings do
+          local rr = l:ring_radii(i)
+          if r >= rr.inner - 1 and r <= rr.outer + 1 then
+            ring = i
+            break
+          end
+        end
+        boxes[#boxes + 1] = {
+          ring = ring,
+          x0 = p.x - half_w, x1 = p.x + half_w,
+          y0 = p.y - half_h, y1 = p.y + half_h,
+          text = p.text,
+        }
+      end
+    end
+    for i = 1, #boxes do
+      for j = i + 1, #boxes do
+        local a, b = boxes[i], boxes[j]
+        if a.ring == b.ring then
+          local ox = math.min(a.x1, b.x1) - math.max(a.x0, b.x0)
+          local oy = math.min(a.y1, b.y1) - math.max(a.y0, b.y0)
+          if ox > 1 and oy > 1 then
+            return ("ring %d: %q overlaps %q"):format(a.ring, a.text, b.text)
+          end
+        end
+      end
+    end
+    return nil
+  end
+  local overlap = text_overlap(geometry.new_layout({
+    width = 1072, height = 1448, bottom_inset = 40, rings = models.new_model().rings,
+  }))
+  check("geometry: texts of one ring never overlap", overlap == nil, overlap)
+  -- Same with both scales sharing one ring (the tightest case: half budget).
+  local dense_ring = {
+    outer = scales.scale_by_label("D"),
+    inner = scales.scale_by_label("C"),
+    rotatable = true,
+    rotation = 37,
+  }
+  local dense_overlap = text_overlap(geometry.new_layout({
+    width = 1072, height = 1448, rings = { dense_ring },
+  }))
+  check("geometry: two scales on one ring keep their texts apart",
+    dense_overlap == nil, dense_overlap)
 
   -- flat mode
   local flat = geometry.new_layout({ width = 400, height = 400, mode = "flat", rings = m.rings })
   local b1 = flat:band_y_range(1)
   local b2 = flat:band_y_range(2)
   check("geometry flat: bands stack", close(b1.bottom, b2.top))
-  check("geometry flat: bands fill the height",
-    close(b1.top, 0) and close(b2.bottom, 400) and close(b1.bottom - b1.top, 200))
+  check("geometry flat: bands are centered",
+    close(b1.top, 400 - b2.bottom) and close(b1.top + (b2.bottom - b1.top) / 2, 200),
+    ("top %s bottom %s"):format(b1.top, b2.bottom))
+  check("geometry flat: band height follows the reference ratio",
+    close(b1.bottom - b1.top, 400 / (#m.rings * 1.5 + 1)))
+  local tall = geometry.new_layout({ width = 400, height = 2000, mode = "flat", rings = m.rings })
+  local t1 = tall:band_y_range(1)
+  local t2 = tall:band_y_range(2)
+  check("geometry flat: band height is capped at 110", close(t1.bottom - t1.top, 110))
+  check("geometry flat: tall screen keeps the stack centered",
+    close(t1.top, (2000 - (t2.bottom - t1.top)) / 2))
+  local inset = geometry.new_layout({
+    width = 400, height = 440, bottom_inset = 40, mode = "flat", rings = m.rings,
+  })
+  local i1 = inset:band_y_range(1)
+  local i2 = inset:band_y_range(2)
+  check("geometry flat: stack is centered above the readout band",
+    close(i1.top, (400 - (i2.bottom - i1.top)) / 2))
+  local scaled = geometry.new_layout({
+    width = 400, height = 2000, mode = "flat", rings = m.rings, band_height_cap = 300,
+  })
+  check("geometry flat: caller can scale the cap",
+    close(scaled:band_y_range(1).bottom - scaled:band_y_range(1).top, 300))
   local fev = flat:down(100, (b2.top + b2.bottom) / 2)
   check("geometry flat: down in rotatable band", fev ~= nil and fev.type == "ring" and fev.index == 2)
   local fev2 = flat:move(150, (b2.top + b2.bottom) / 2)
