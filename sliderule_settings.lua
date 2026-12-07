@@ -102,23 +102,39 @@ show_add_scale_dialog = function(ctx, on_change)
   UIManager:show(dialog)
   return dialog:onShowKeyboard()
 end
-local visibility_items
-visibility_items = function(ctx, on_change)
+local ring_scale_items
+ring_scale_items = function(ctx, on_change, ring_index, side)
   local items = { }
-  local model = ctx.get_model()
-  local _list_0 = model:all_scales()
+  table.insert(items, {
+    text = _("None"),
+    radio = true,
+    checked_func = function()
+      local ring = ctx.get_model().rings[ring_index]
+      return ring ~= nil and ring[side] == nil
+    end,
+    callback = function()
+      local model = ctx.get_model()
+      model:set_ring_scale(ring_index, side, nil)
+      ctx.save()
+      if on_change then
+        return on_change("layout")
+      end
+    end
+  })
+  local _list_0 = ctx.get_model():all_scales()
   for _index_0 = 1, #_list_0 do
     local scale = _list_0[_index_0]
     local label = scale.label
     table.insert(items, {
       text = label,
+      radio = true,
       checked_func = function()
-        local current = ctx.get_model()
-        return current:visible(label)
+        local ring = ctx.get_model().rings[ring_index]
+        return ring ~= nil and ring[side] ~= nil and ring[side].label == label
       end,
       callback = function()
-        local current = ctx.get_model()
-        current:set_visible(label, not current:visible(label))
+        local model = ctx.get_model()
+        model:set_ring_scale(ring_index, side, label)
         ctx.save()
         if on_change then
           return on_change("layout")
@@ -126,6 +142,92 @@ visibility_items = function(ctx, on_change)
       end
     })
   end
+  return items
+end
+local ring_edit_items
+ring_edit_items = function(ctx, on_change, ring_index)
+  return {
+    {
+      text = _("Inner scale"),
+      sub_item_table_func = function()
+        return ring_scale_items(ctx, on_change, ring_index, "inner")
+      end
+    },
+    {
+      text = _("Outer scale"),
+      sub_item_table_func = function()
+        return ring_scale_items(ctx, on_change, ring_index, "outer")
+      end
+    },
+    {
+      text = _("Movable"),
+      checked_func = function()
+        local ring = ctx.get_model().rings[ring_index]
+        return ring ~= nil and ring.rotatable
+      end,
+      callback = function()
+        local model = ctx.get_model()
+        local ring = model.rings[ring_index]
+        if not (ring) then
+          return 
+        end
+        model:set_ring_rotatable(ring_index, not ring.rotatable)
+        ctx.save()
+        if on_change then
+          return on_change("layout")
+        end
+      end
+    },
+    {
+      text = _("Remove ring"),
+      callback = function()
+        local model = ctx.get_model()
+        model:remove_ring(ring_index)
+        ctx.save()
+        if on_change then
+          return on_change("layout")
+        end
+      end
+    }
+  }
+end
+local ring_entry
+ring_entry = function(ctx, on_change, index)
+  return {
+    text_func = function()
+      local ring = ctx.get_model().rings[index]
+      if not (ring) then
+        return _("Ring")
+      end
+      local inner = ring.inner and ring.inner.label or "–"
+      local outer = ring.outer and ring.outer.label or "–"
+      local state = ring.rotatable and _("movable") or _("fixed")
+      local title = _("Ring %d: %s / %s (%s)")
+      return title:format(index, inner, outer, state)
+    end,
+    sub_item_table_func = function()
+      return ring_edit_items(ctx, on_change, index)
+    end
+  }
+end
+local ring_items
+ring_items = function(ctx, on_change)
+  local items = { }
+  local model = ctx.get_model()
+  for index = #model.rings, 1, -1 do
+    table.insert(items, ring_entry(ctx, on_change, index))
+  end
+  table.insert(items, {
+    text = _("Add a ring"),
+    callback = function()
+      model = ctx.get_model()
+      model:add_ring()
+      ctx.save()
+      if on_change then
+        return on_change("layout")
+      end
+    end
+  })
   return items
 end
 local remove_items
@@ -184,8 +286,10 @@ menu_items = function(on_change, ctx)
       end
     },
     {
-      text = _("Visible scales"),
-      sub_item_table = visibility_items(ctx, on_change)
+      text = _("Rings"),
+      sub_item_table_func = function()
+        return ring_items(ctx, on_change)
+      end
     },
     {
       text = _("Add a custom scale…"),

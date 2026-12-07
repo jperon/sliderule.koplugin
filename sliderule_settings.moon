@@ -65,24 +65,104 @@ show_add_scale_dialog = (ctx, on_change) ->
   UIManager\show dialog
   dialog\onShowKeyboard!
 
--- One checkbox per known scale (built-ins and custom ones), reading the live
--- model so the checkmark always matches the current visibility.
-visibility_items = (ctx, on_change) ->
+-- One radio entry per scale (built-ins and custom ones), plus "None", for
+-- one edge of one ring. Rings reference a scale by its label, so the same
+-- scale may sit on several rings at once.
+ring_scale_items = (ctx, on_change, ring_index, side) ->
   items = {}
-  model = ctx.get_model!
-  for scale in *model\all_scales!
+  table.insert items, {
+    text: _("None")
+    radio: true
+    checked_func: ->
+      ring = ctx.get_model!.rings[ring_index]
+      ring ~= nil and ring[side] == nil
+    callback: ->
+      model = ctx.get_model!
+      model\set_ring_scale ring_index, side, nil
+      ctx.save!
+      on_change "layout" if on_change
+  }
+  for scale in *ctx.get_model!\all_scales!
     label = scale.label
     table.insert items, {
       text: label
+      radio: true
       checked_func: ->
-        current = ctx.get_model!
-        current\visible label
+        ring = ctx.get_model!.rings[ring_index]
+        ring ~= nil and ring[side] ~= nil and ring[side].label == label
       callback: ->
-        current = ctx.get_model!
-        current\set_visible label, not current\visible label
+        model = ctx.get_model!
+        model\set_ring_scale ring_index, side, label
         ctx.save!
         on_change "layout" if on_change
     }
+  items
+
+-- Sub-menu of one ring: its two scale slots, its rotatable flag and its
+-- removal. The scale lists are rebuilt each time the sub-menu opens, so a
+-- just-added custom scale shows up without closing the menu.
+ring_edit_items = (ctx, on_change, ring_index) ->
+  {
+    {
+      text: _("Inner scale")
+      sub_item_table_func: -> ring_scale_items ctx, on_change, ring_index, "inner"
+    }
+    {
+      text: _("Outer scale")
+      sub_item_table_func: -> ring_scale_items ctx, on_change, ring_index, "outer"
+    }
+    {
+      text: _("Movable")
+      checked_func: ->
+        ring = ctx.get_model!.rings[ring_index]
+        ring ~= nil and ring.rotatable
+      callback: ->
+        model = ctx.get_model!
+        ring = model.rings[ring_index]
+        return unless ring
+        model\set_ring_rotatable ring_index, not ring.rotatable
+        ctx.save!
+        on_change "layout" if on_change
+    }
+    {
+      text: _("Remove ring")
+      callback: ->
+        model = ctx.get_model!
+        model\remove_ring ring_index
+        ctx.save!
+        on_change "layout" if on_change
+    }
+  }
+
+-- Rings are listed outside-in, the way they are drawn, while the model
+-- stores them inside-out: walk it backwards. Titles go through text_func so
+-- they follow the model while the menu stays open.
+ring_entry = (ctx, on_change, index) ->
+  {
+    text_func: ->
+      ring = ctx.get_model!.rings[index]
+      return _("Ring") unless ring
+      inner = ring.inner and ring.inner.label or "–"
+      outer = ring.outer and ring.outer.label or "–"
+      state = ring.rotatable and _("movable") or _("fixed")
+      title = _("Ring %d: %s / %s (%s)")
+      title\format index, inner, outer, state
+    sub_item_table_func: -> ring_edit_items ctx, on_change, index
+  }
+
+ring_items = (ctx, on_change) ->
+  items = {}
+  model = ctx.get_model!
+  for index = #model.rings, 1, -1
+    table.insert items, ring_entry ctx, on_change, index
+  table.insert items, {
+    text: _("Add a ring")
+    callback: ->
+      model = ctx.get_model!
+      model\add_ring!
+      ctx.save!
+      on_change "layout" if on_change
+  }
   items
 
 remove_items = (ctx, on_change) ->
@@ -125,8 +205,8 @@ menu_items = (on_change, ctx) ->
         on_change "layout"
     }
     {
-      text: _("Visible scales")
-      sub_item_table: visibility_items ctx, on_change
+      text: _("Rings")
+      sub_item_table_func: -> ring_items ctx, on_change
     }
     {
       text: _("Add a custom scale…")

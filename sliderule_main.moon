@@ -76,7 +76,7 @@ menu_zones = ->
   }
 
 -- Put a new custom scale on the first free ring edge so it is immediately
--- drawn; ring editing itself is out of this UI's scope.
+-- drawn; the ring menu can move it afterwards.
 place_first_free = (model, scale) ->
   for ring in *model.rings
     for side in *{ "outer", "inner" }
