@@ -4,18 +4,18 @@
 -- model and layout to KOReader widgets.
 
 Blitbuffer = require "ffi/blitbuffer"
-ButtonDialog = require "ui/widget/buttondialog"
+CenterContainer = require "ui/widget/container/centercontainer"
 DataStorage = require "datastorage"
 Device = require "device"
 Dispatcher = require "dispatcher"
 Font = require "ui/font"
 Geom = require "ui/geometry"
 GestureRange = require "ui/gesturerange"
-InfoMessage = require "ui/widget/infomessage"
 InputContainer = require "ui/widget/container/inputcontainer"
 LuaSettings = require "luasettings"
-MultiInputDialog = require "ui/widget/multiinputdialog"
 RenderText = require "ui/rendertext"
+Settings = require "sliderule_settings"
+TouchMenu = require "ui/widget/touchmenu"
 UIManager = require "ui/uimanager"
 WidgetContainer = require "ui/widget/container/widgetcontainer"
 _ = require "gettext"
@@ -27,6 +27,39 @@ import paint from require "sliderule.koreader_painter"
 
 Screen = Device.screen
 SETTINGS_NAME = "sliderule.lua"
+
+DEFAULT_MENU_ZONE = {x: 0, y: 0, w: 1, h: 1 / 8}
+DEFAULT_MENU_ZONE_EXT = {x: 1 / 4, y: 0, w: 2 / 4, h: 1 / 5}
+
+-- KOReader's own menu tap zones, as ratios of the screen. They are read from
+-- G_defaults at runtime so a user who customised them in "Advanced settings"
+-- gets the same reach as in the reader. The fallbacks are KOReader's defaults.
+read_menu_zone = (key, fallback) ->
+  defaults = _G.G_defaults
+  if type(defaults) == "table" and type(defaults.readSetting) == "function"
+    zone = defaults\readSetting key
+    return zone if type(zone) == "table" and zone.x and zone.y and zone.w and zone.h
+  -- Host-side tests (and older frontends without luadefaults) use the plain
+  -- defaults table; the runtime plugin always has G_defaults from reader.lua.
+  ok, builtin = pcall require, "defaults"
+  return builtin[key] if ok and type(builtin) == "table" and type(builtin[key]) == "table"
+  fallback
+
+menu_zones = ->
+  {
+    read_menu_zone "DTAP_ZONE_MENU", DEFAULT_MENU_ZONE
+    read_menu_zone "DTAP_ZONE_MENU_EXT", DEFAULT_MENU_ZONE_EXT
+  }
+
+-- Put a new custom scale on the first free ring edge so it is immediately
+-- drawn; ring editing itself is out of this UI's scope.
+place_first_free = (model, scale) ->
+  for ring in *model.rings
+    for side in *{ "outer", "inner" }
+      unless ring[side]
+        ring[side] = scale
+        return true
+  false
 
 settings_path = -> DataStorage\getSettingsDir! .. "/" .. SETTINGS_NAME
 
@@ -47,10 +80,13 @@ save_state = (model, flat) ->
 -- (ges_events / on* handlers); painting is done directly on the Blitbuffer.
 SlideRuleWidget = InputContainer\extend {
   covers_fullscreen: true
-  button_height: 48
 
   init: =>
     @dimen = Geom\new x: 0, y: 0, w: Screen\getWidth!, h: Screen\getHeight!
+    @menu_zones = menu_zones!
+    @top_menu = nil
+    @top_menu_container = nil
+    @last_top_tab = 1
     @model = new_model!
     @model\restore @model_data if type(@model_data) == "table"
     @flat = @flat == true
@@ -65,7 +101,6 @@ SlideRuleWidget = InputContainer\extend {
       min_tick_angle: model.min_tick_angle
       is_visible: (scale) -> scale ~= nil and model\visible scale.label
     }
-    @button_height = Screen\scaleBySize 48
     if Device\isTouchDevice!
       range = Geom\new x: 0, y: 0, w: Screen\getWidth!, h: Screen\getHeight!
       @ges_events = {
@@ -76,7 +111,11 @@ SlideRuleWidget = InputContainer\extend {
         Tap: { GestureRange\new ges: "tap", range: range }
       }
     if Device\hasKeys!
-      @key_events.Close = { { Device.input.group.Back } }
+      @key_events = {
+        Close: { { Device.input.group.Back } }
+      }
+      menu_group = Device.input.group.Menu
+      @key_events.Menu = { { menu_group } } if menu_group
 
   mode: => if @flat then "flat" else "circular"
 
@@ -92,20 +131,10 @@ SlideRuleWidget = InputContainer\extend {
       @layout\resize!
     bb\fill Blitbuffer.COLOR_WHITE
     paint bb, @layout\primitives!
-    @paint_buttons bb
     @paint_readout bb
 
-  paint_buttons: (bb) =>
-    face = Font\getFace "cfont", 16
-    baseline = floor(@button_height / 2) + 6
-    RenderText\renderUtf8Text bb, 12, baseline, face, _("Menu"), true, false, Blitbuffer.COLOR_BLACK
-    close_text = _("Close")
-    size = RenderText\sizeUtf8Text 0, bb\getWidth!, face, close_text, true, false
-    RenderText\renderUtf8Text bb, bb\getWidth! - size.x - 12, baseline, face,
-      close_text, true, false, Blitbuffer.COLOR_BLACK
-    bb\paintRect 0, @button_height, bb\getWidth!, 1, Blitbuffer.COLOR_LIGHT_GRAY
-
   -- Values read under the cursor, as a small panel at the bottom.
+
   paint_readout: (bb) =>
     reads = @model\read_at_cursor!
     return if #reads == 0
@@ -126,6 +155,9 @@ SlideRuleWidget = InputContainer\extend {
 
   drag: (x, y) =>
     unless @layout.dragging
+      -- The top strip belongs to KOReader's menu: a pan starting there does
+      -- not rotate anything.
+      return if @in_menu_zone x, y
       @layout\down x, y
     @layout\move x, y
     @pull_state!
@@ -162,10 +194,8 @@ SlideRuleWidget = InputContainer\extend {
 
   onTap: (arg, ges) =>
     x, y = ges.pos.x, ges.pos.y
-    if @in_close_zone x, y
-      UIManager\close @
-    elseif @in_menu_zone x, y
-      @open_menu!
+    if @in_menu_zone x, y
+      @show_top_menu!
     else
       @layout\down x, y
       @layout\up!
@@ -173,8 +203,17 @@ SlideRuleWidget = InputContainer\extend {
       UIManager\setDirty @, "partial"
     true
 
-  in_menu_zone: (x, y) => x <= @dimen.w / 4 and y <= @button_height
-  in_close_zone: (x, y) => x >= @dimen.w * 3 / 4 and y <= @button_height
+  -- KOReader's menu tap zones, in screen ratios: the wide top band and the
+  -- taller central extension, as customised in "Advanced settings".
+  in_menu_zone: (x, y) =>
+    return false unless x ~= nil and y ~= nil
+    for zone in *@menu_zones
+      left = zone.x * @dimen.w
+      top = zone.y * @dimen.h
+      right = left + zone.w * @dimen.w
+      bottom = top + zone.h * @dimen.h
+      return true if x >= left and x < right and y >= top and y < bottom
+    false
 
   onShow: =>
     UIManager\setDirty @, "full"
@@ -182,6 +221,14 @@ SlideRuleWidget = InputContainer\extend {
   onClose: =>
     UIManager\close @
     true
+
+  onMenu: =>
+    @show_top_menu!
+    true
+
+  onCloseWidget: =>
+    @close_top_menu! if @top_menu
+    @on_closed! if @on_closed
 
   -- UIManager:close sends FlushSettings first: persist on every close path
   -- (our Close button, the Back key, leaving the app...).
@@ -193,42 +240,26 @@ SlideRuleWidget = InputContainer\extend {
 
   -- --- menus ------------------------------------------------------------
 
-  open_menu: =>
-    @close_menu!
-    buttons = {
-      { { text: _("Reset"), callback: -> @reset! } }
-      { { text: @flat and _("Switch to circular mode") or _("Switch to flat mode"),
-          callback: -> @toggle_mode! } }
-      { { text: _("Show/hide a scale"), callback: -> @open_visibility_menu! } }
-      { { text: _("Add a custom scale"), callback: -> @open_add_scale_dialog! } }
-      { { text: _("Remove a custom scale"), callback: -> @open_remove_scale_menu! } }
+  -- Small interface used by sliderule_settings.menu_items: it reads and
+  -- updates the model without knowing anything about scales or geometry.
+  settings_context: =>
+    widget = @
+    {
+      get_model: -> widget.model
+      get_flat: -> widget.flat
+      set_flat: (flat) ->
+        widget.flat = flat and true or false
+        widget\sync_layout!
+      save: ->
+        widget\save!
+      place_scale: (scale) ->
+        place_first_free widget.model, scale
     }
-    @show_menu_dialog _("Slide rule"), buttons
 
-  show_menu_dialog: (title, buttons) =>
-    @menu_dialog = ButtonDialog\new{
-      title: title
-      buttons: buttons
-      tap_close_callback: -> @menu_dialog = nil
-    }
-    UIManager\show @menu_dialog
-
-  close_menu: =>
-    if @menu_dialog
-      UIManager\close @menu_dialog
-      @menu_dialog = nil
-
-  reset: =>
-    @close_menu!
-    @model\reset!
-    @sync_layout!
-    @save!
-    UIManager\setDirty @, "partial"
-
-  toggle_mode: =>
-    @close_menu!
-    @flat = not @flat
-    @sync_layout!
+  -- A setting changed from the top menu: re-point the layout after a
+  -- structural change and repaint.
+  on_settings_changed: (reason) =>
+    @sync_layout! if reason == "layout"
     @save!
     UIManager\setDirty @, "partial"
 
@@ -242,97 +273,84 @@ SlideRuleWidget = InputContainer\extend {
     @layout.min_tick_angle = @model.min_tick_angle
     @layout\resize!
 
-  open_visibility_menu: =>
-    @close_menu!
-    buttons = {}
-    for scale in *@model\all_scales!
-      visible = @model\visible scale.label
-      label = scale.label
-      text = (if visible then "[x] " else "[ ] ") .. label
-      buttons[#buttons + 1] = { { text: text, callback: -> @toggle_visible label } }
-    buttons[#buttons + 1] = { { text: _("Back"), callback: -> @open_menu! } }
-    @show_menu_dialog _("Visible scales"), buttons
+  -- KOReader's own "main" tab, from the UI that opened the viewer. FileManager
+  -- and ReaderUI register their history/collection widgets with `ui = self`;
+  -- passing the real UI along keeps History/Favorites/Exit functional.
+  main_menu_tab: =>
+    ui = @parent_ui
+    return nil unless ui and ui.menu
+    menu = ui.menu
+    menu\setUpdateItemTable! unless menu.tab_item_table
+    for tab in *menu.tab_item_table
+      return tab if tab.id == "main"
+    nil
 
-  toggle_visible: (label) =>
-    @model\set_visible label, not @model\visible label
-    @save!
-    UIManager\setDirty @, "partial"
-    @open_visibility_menu!
-
-  open_add_scale_dialog: =>
-    @close_menu!
-    dialog = nil
-    dialog = MultiInputDialog\new{
-      title: _("Add a custom scale")
-      fields: {
-        { description: _("Label"), text: "" }
-        { description: _("Formula in x (Lua, math.*)"), text: "math.log10(x)" }
-        { description: _("Minimum"), input_type: "number", text: "1" }
-        { description: _("Maximum"), input_type: "number", text: "10" }
-        { description: _("Decades (empty: automatic)"), input_type: "number", text: "" }
-      }
-      buttons: {
-        {
-          { text: _("Cancel"), id: "close", callback: -> UIManager\close dialog }
-          { text: _("Add"), callback: -> @add_scale dialog }
-        }
+  -- Same top menu as the other KOReader readers: a TouchMenu with icon tabs,
+  -- made of KOReader's own widgets. Slide rule settings on the left, the file
+  -- browser as in ReaderMenu, and KOReader's general menu on the right.
+  show_top_menu: =>
+    return true if @top_menu
+    viewer = @
+    settings_tab = {
+      icon: "appbar.settings"
+      text: _("Slide rule")
+    }
+    on_change = (reason) -> viewer\on_settings_changed reason
+    items = Settings.menu_items on_change, @settings_context!
+    for item in *items
+      table.insert settings_tab, item
+    table.insert settings_tab, {
+      text: _("Close")
+      callback: -> viewer\close_top_menu!
+    }
+    tab_item_table = {
+      settings_tab
+      {
+        icon: "appbar.filebrowser"
+        text: _("File manager")
+        remember: false
+        callback: -> viewer\on_file_browser!
       }
     }
-    UIManager\show dialog
-    dialog\onShowKeyboard!
+    main_tab = @main_menu_tab!
+    table.insert tab_item_table, main_tab if main_tab
+    -- Shown after the viewer, so it is above it in the stack and gets taps
+    -- and the Back key first. Like the viewer, it must not be modal:
+    -- submenus (History, Favorites…) are plain menus and would otherwise be
+    -- inserted underneath it.
+    container = CenterContainer\new
+      covers_header: true
+      ignore: "height"
+      dimen: Screen\getSize!
+    menu = TouchMenu\new
+      width: Screen\getWidth!
+      last_index: @last_top_tab
+      tab_item_table: tab_item_table
+      show_parent: container
+    menu.close_callback = -> viewer\close_top_menu!
+    container[1] = menu
+    @top_menu = menu
+    @top_menu_container = container
+    UIManager\show container
+    true
 
-  add_scale: (dialog) =>
-    fields = dialog\getFields!
-    label = fields[1]
-    formula = fields[2]
-    min_value = tonumber fields[3]
-    max_value = tonumber fields[4]
-    decades = tonumber fields[5]
-    unless label and #label > 0
-      UIManager\show InfoMessage\new{ text: _("The label is required.") }
-      return
-    unless min_value and max_value
-      UIManager\show InfoMessage\new{ text: _("Minimum and maximum must be numbers.") }
-      return
-    opts = { label: label, formula: formula, range: { min_value, max_value } }
-    opts.decades = decades if decades and decades > 0
-    scale, err = @model\add_custom_scale opts
-    unless scale
-      UIManager\show InfoMessage\new{ text: tostring(err) }
-      return
-    @place_scale scale
-    UIManager\close dialog
-    @save!
-    UIManager\setDirty @, "partial"
+  close_top_menu: =>
+    return false unless @top_menu
+    menu = @top_menu
+    container = @top_menu_container
+    @last_top_tab = menu.last_index if menu.last_index
+    @top_menu = nil
+    @top_menu_container = nil
+    UIManager\close container if container
+    UIManager\setDirty @, "full"
+    true
 
-  -- Put a new custom scale on the first free ring edge so it is immediately
-  -- drawn; ring editing itself is out of this UI's scope.
-  place_scale: (scale) =>
-    for ring in *@model.rings
-      for side in *{ "outer", "inner" }
-        unless ring[side]
-          ring[side] = scale
-          return true
-    false
-
-  open_remove_scale_menu: =>
-    @close_menu!
-    customs = @model.custom_scales
-    unless #customs > 0
-      UIManager\show InfoMessage\new{ text: _("No custom scale to remove.") }
-      return
-    buttons = {}
-    for scale in *customs
-      label = scale.label
-      buttons[#buttons + 1] = { { text: label, callback: -> @remove_scale label } }
-    buttons[#buttons + 1] = { { text: _("Back"), callback: -> @open_menu! } }
-    @show_menu_dialog _("Remove a custom scale"), buttons
-
-  remove_scale: (label) =>
-    @model\remove_scale label
-    @close_menu!
-    @save!
-    UIManager\setDirty @, "partial"
+  on_file_browser: =>
+    @close_top_menu!
+    @onClose!
+    ReaderUI = require "apps/reader/readerui"
+    ReaderUI\showFileManager!
+    true
 }
 
 -- --- plugin ---------------------------------------------------------------
@@ -349,12 +367,41 @@ SlideRule = WidgetContainer\extend {
       filemanager: true
     @ui.menu\registerToMainMenu @
 
+  -- Context for the Tools entry: the open viewer when there is one,
+  -- otherwise a model rebuilt from the saved state (every change is saved).
+  main_menu_context: =>
+    return @rule_widget\settings_context! if @rule_widget
+    state = load_state!
+    model = new_model!
+    model\restore state.model_data if type(state.model_data) == "table"
+    flat = state.flat
+    {
+      get_model: -> model
+      get_flat: -> flat
+      set_flat: (value) ->
+        flat = value and true or false
+        save_state model, flat
+      save: ->
+        save_state model, flat
+      place_scale: (scale) ->
+        place_first_free model, scale
+    }
+
   addToMainMenu: (menu_items) =>
+    settings = Settings.menu_items nil, @main_menu_context!
     menu_items.sliderule = {
       text: _("Slide rule")
       sorting_hint: "tools"
-      callback: -> @open_rule!
+      sub_item_table: {
+        { text: _("Open"), callback: -> @open_rule! }
+        { text: _("Settings"), sub_item_table: settings }
+      }
     }
+
+  -- Drop the reference once the viewer is really gone, so the Tools entry
+  -- never acts on a closed widget.
+  forget_rule: (widget) =>
+    @rule_widget = nil if @rule_widget == widget
 
   open_rule: =>
     if @rule_widget
@@ -362,11 +409,16 @@ SlideRule = WidgetContainer\extend {
       UIManager\close @rule_widget
       @rule_widget = nil
     state = load_state!
-    @rule_widget = SlideRuleWidget\new{
+    plugin = @
+    widget = nil
+    widget = SlideRuleWidget\new{
       model_data: state.model_data
       flat: state.flat
+      parent_ui: @ui
+      on_closed: -> plugin\forget_rule widget
     }
-    UIManager\show @rule_widget
+    @rule_widget = widget
+    UIManager\show widget
 
   onOpenSlideRule: =>
     @open_rule!

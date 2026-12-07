@@ -60,7 +60,7 @@ for _, name in ipairs({
   "ui/widget/horizontalgroup", "ui/widget/horizontalspan",
   "ui/widget/container/inputcontainer", "luasettings",
   "ui/widget/multiinputdialog", "ui/rendertext", "ui/widget/textwidget",
-  "ui/uimanager", "ui/widget/verticalgroup", "gettext",
+  "ui/widget/touchmenu", "ui/uimanager", "ui/widget/verticalgroup", "gettext",
   "ui/widget/buttondialog", "ui/widget/infomessage",
   "ui/widget/container/widgetcontainer",
 }) do

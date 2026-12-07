@@ -1,16 +1,16 @@
 local Blitbuffer = require("ffi/blitbuffer")
-local ButtonDialog = require("ui/widget/buttondialog")
+local CenterContainer = require("ui/widget/container/centercontainer")
 local DataStorage = require("datastorage")
 local Device = require("device")
 local Dispatcher = require("dispatcher")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
-local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LuaSettings = require("luasettings")
-local MultiInputDialog = require("ui/widget/multiinputdialog")
 local RenderText = require("ui/rendertext")
+local Settings = require("sliderule_settings")
+local TouchMenu = require("ui/widget/touchmenu")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local _ = require("gettext")
@@ -27,6 +27,59 @@ local paint
 paint = require("sliderule.koreader_painter").paint
 local Screen = Device.screen
 local SETTINGS_NAME = "sliderule.lua"
+local DEFAULT_MENU_ZONE = {
+  x = 0,
+  y = 0,
+  w = 1,
+  h = 1 / 8
+}
+local DEFAULT_MENU_ZONE_EXT = {
+  x = 1 / 4,
+  y = 0,
+  w = 2 / 4,
+  h = 1 / 5
+}
+local read_menu_zone
+read_menu_zone = function(key, fallback)
+  local defaults = _G.G_defaults
+  if type(defaults) == "table" and type(defaults.readSetting) == "function" then
+    local zone = defaults:readSetting(key)
+    if type(zone) == "table" and zone.x and zone.y and zone.w and zone.h then
+      return zone
+    end
+  end
+  local ok, builtin = pcall(require, "defaults")
+  if ok and type(builtin) == "table" and type(builtin[key]) == "table" then
+    return builtin[key]
+  end
+  return fallback
+end
+local menu_zones
+menu_zones = function()
+  return {
+    read_menu_zone("DTAP_ZONE_MENU", DEFAULT_MENU_ZONE),
+    read_menu_zone("DTAP_ZONE_MENU_EXT", DEFAULT_MENU_ZONE_EXT)
+  }
+end
+local place_first_free
+place_first_free = function(model, scale)
+  local _list_0 = model.rings
+  for _index_0 = 1, #_list_0 do
+    local ring = _list_0[_index_0]
+    local _list_1 = {
+      "outer",
+      "inner"
+    }
+    for _index_1 = 1, #_list_1 do
+      local side = _list_1[_index_1]
+      if not (ring[side]) then
+        ring[side] = scale
+        return true
+      end
+    end
+  end
+  return false
+end
 local settings_path
 settings_path = function()
   return DataStorage:getSettingsDir() .. "/" .. SETTINGS_NAME
@@ -48,7 +101,6 @@ save_state = function(model, flat)
 end
 local SlideRuleWidget = InputContainer:extend({
   covers_fullscreen = true,
-  button_height = 48,
   init = function(self)
     self.dimen = Geom:new({
       x = 0,
@@ -56,6 +108,10 @@ local SlideRuleWidget = InputContainer:extend({
       w = Screen:getWidth(),
       h = Screen:getHeight()
     })
+    self.menu_zones = menu_zones()
+    self.top_menu = nil
+    self.top_menu_container = nil
+    self.last_top_tab = 1
     self.model = new_model()
     if type(self.model_data) == "table" then
       self.model:restore(self.model_data)
@@ -74,7 +130,6 @@ local SlideRuleWidget = InputContainer:extend({
         return scale ~= nil and model:visible(scale.label)
       end
     })
-    self.button_height = Screen:scaleBySize(48)
     if Device:isTouchDevice() then
       local range = Geom:new({
         x = 0,
@@ -116,11 +171,21 @@ local SlideRuleWidget = InputContainer:extend({
       }
     end
     if Device:hasKeys() then
-      self.key_events.Close = {
-        {
-          Device.input.group.Back
+      self.key_events = {
+        Close = {
+          {
+            Device.input.group.Back
+          }
         }
       }
+      local menu_group = Device.input.group.Menu
+      if menu_group then
+        self.key_events.Menu = {
+          {
+            menu_group
+          }
+        }
+      end
     end
   end,
   mode = function(self)
@@ -146,17 +211,7 @@ local SlideRuleWidget = InputContainer:extend({
     end
     bb:fill(Blitbuffer.COLOR_WHITE)
     paint(bb, self.layout:primitives())
-    self:paint_buttons(bb)
     return self:paint_readout(bb)
-  end,
-  paint_buttons = function(self, bb)
-    local face = Font:getFace("cfont", 16)
-    local baseline = floor(self.button_height / 2) + 6
-    RenderText:renderUtf8Text(bb, 12, baseline, face, _("Menu"), true, false, Blitbuffer.COLOR_BLACK)
-    local close_text = _("Close")
-    local size = RenderText:sizeUtf8Text(0, bb:getWidth(), face, close_text, true, false)
-    RenderText:renderUtf8Text(bb, bb:getWidth() - size.x - 12, baseline, face, close_text, true, false, Blitbuffer.COLOR_BLACK)
-    return bb:paintRect(0, self.button_height, bb:getWidth(), 1, Blitbuffer.COLOR_LIGHT_GRAY)
   end,
   paint_readout = function(self, bb)
     local reads = self.model:read_at_cursor()
@@ -179,6 +234,9 @@ local SlideRuleWidget = InputContainer:extend({
   end,
   drag = function(self, x, y)
     if not (self.layout.dragging) then
+      if self:in_menu_zone(x, y) then
+        return 
+      end
       self.layout:down(x, y)
     end
     self.layout:move(x, y)
@@ -212,10 +270,8 @@ local SlideRuleWidget = InputContainer:extend({
   end,
   onTap = function(self, arg, ges)
     local x, y = ges.pos.x, ges.pos.y
-    if self:in_close_zone(x, y) then
-      UIManager:close(self)
-    elseif self:in_menu_zone(x, y) then
-      self:open_menu()
+    if self:in_menu_zone(x, y) then
+      self:show_top_menu()
     else
       self.layout:down(x, y)
       self.layout:up()
@@ -225,10 +281,21 @@ local SlideRuleWidget = InputContainer:extend({
     return true
   end,
   in_menu_zone = function(self, x, y)
-    return x <= self.dimen.w / 4 and y <= self.button_height
-  end,
-  in_close_zone = function(self, x, y)
-    return x >= self.dimen.w * 3 / 4 and y <= self.button_height
+    if not (x ~= nil and y ~= nil) then
+      return false
+    end
+    local _list_0 = self.menu_zones
+    for _index_0 = 1, #_list_0 do
+      local zone = _list_0[_index_0]
+      local left = zone.x * self.dimen.w
+      local top = zone.y * self.dimen.h
+      local right = left + zone.w * self.dimen.w
+      local bottom = top + zone.h * self.dimen.h
+      if x >= left and x < right and y >= top and y < bottom then
+        return true
+      end
+    end
+    return false
   end,
   onShow = function(self)
     return UIManager:setDirty(self, "full")
@@ -237,85 +304,49 @@ local SlideRuleWidget = InputContainer:extend({
     UIManager:close(self)
     return true
   end,
+  onMenu = function(self)
+    self:show_top_menu()
+    return true
+  end,
+  onCloseWidget = function(self)
+    if self.top_menu then
+      self:close_top_menu()
+    end
+    if self.on_closed then
+      return self:on_closed()
+    end
+  end,
   onFlushSettings = function(self)
     return self:save()
   end,
   save = function(self)
     return save_state(self.model, self.flat)
   end,
-  open_menu = function(self)
-    self:close_menu()
-    local buttons = {
-      {
-        {
-          text = _("Reset"),
-          callback = function()
-            return self:reset()
-          end
-        }
-      },
-      {
-        {
-          text = self.flat and _("Switch to circular mode") or _("Switch to flat mode"),
-          callback = function()
-            return self:toggle_mode()
-          end
-        }
-      },
-      {
-        {
-          text = _("Show/hide a scale"),
-          callback = function()
-            return self:open_visibility_menu()
-          end
-        }
-      },
-      {
-        {
-          text = _("Add a custom scale"),
-          callback = function()
-            return self:open_add_scale_dialog()
-          end
-        }
-      },
-      {
-        {
-          text = _("Remove a custom scale"),
-          callback = function()
-            return self:open_remove_scale_menu()
-          end
-        }
-      }
-    }
-    return self:show_menu_dialog(_("Slide rule"), buttons)
-  end,
-  show_menu_dialog = function(self, title, buttons)
-    self.menu_dialog = ButtonDialog:new({
-      title = title,
-      buttons = buttons,
-      tap_close_callback = function()
-        self.menu_dialog = nil
+  settings_context = function(self)
+    local widget = self
+    return {
+      get_model = function()
+        return widget.model
+      end,
+      get_flat = function()
+        return widget.flat
+      end,
+      set_flat = function(flat)
+        widget.flat = flat and true or false
+        return widget:sync_layout()
+      end,
+      save = function()
+        return widget:save()
+      end,
+      place_scale = function(scale)
+        return place_first_free(widget.model, scale)
       end
-    })
-    return UIManager:show(self.menu_dialog)
+    }
   end,
-  close_menu = function(self)
-    if self.menu_dialog then
-      UIManager:close(self.menu_dialog)
-      self.menu_dialog = nil
+  on_settings_changed = function(self, reason)
+    if reason == "layout" then
+      self:sync_layout()
     end
-  end,
-  reset = function(self)
-    self:close_menu()
-    self.model:reset()
-    self:sync_layout()
-    self:save()
-    return UIManager:setDirty(self, "partial")
-  end,
-  toggle_mode = function(self)
-    self:close_menu()
-    self.flat = not self.flat
-    self:sync_layout()
     self:save()
     return UIManager:setDirty(self, "partial")
   end,
@@ -327,194 +358,106 @@ local SlideRuleWidget = InputContainer:extend({
     self.layout.min_tick_angle = self.model.min_tick_angle
     return self.layout:resize()
   end,
-  open_visibility_menu = function(self)
-    self:close_menu()
-    local buttons = { }
-    local _list_0 = self.model:all_scales()
+  main_menu_tab = function(self)
+    local ui = self.parent_ui
+    if not (ui and ui.menu) then
+      return nil
+    end
+    local menu = ui.menu
+    if not (menu.tab_item_table) then
+      menu:setUpdateItemTable()
+    end
+    local _list_0 = menu.tab_item_table
     for _index_0 = 1, #_list_0 do
-      local scale = _list_0[_index_0]
-      local visible = self.model:visible(scale.label)
-      local label = scale.label
-      local text = ((function()
-        if visible then
-          return "[x] "
-        else
-          return "[ ] "
-        end
-      end)()) .. label
-      buttons[#buttons + 1] = {
-        {
-          text = text,
-          callback = function()
-            return self:toggle_visible(label)
-          end
-        }
-      }
-    end
-    buttons[#buttons + 1] = {
-      {
-        text = _("Back"),
-        callback = function()
-          return self:open_menu()
-        end
-      }
-    }
-    return self:show_menu_dialog(_("Visible scales"), buttons)
-  end,
-  toggle_visible = function(self, label)
-    self.model:set_visible(label, not self.model:visible(label))
-    self:save()
-    UIManager:setDirty(self, "partial")
-    return self:open_visibility_menu()
-  end,
-  open_add_scale_dialog = function(self)
-    self:close_menu()
-    local dialog = nil
-    dialog = MultiInputDialog:new({
-      title = _("Add a custom scale"),
-      fields = {
-        {
-          description = _("Label"),
-          text = ""
-        },
-        {
-          description = _("Formula in x (Lua, math.*)"),
-          text = "math.log10(x)"
-        },
-        {
-          description = _("Minimum"),
-          input_type = "number",
-          text = "1"
-        },
-        {
-          description = _("Maximum"),
-          input_type = "number",
-          text = "10"
-        },
-        {
-          description = _("Decades (empty: automatic)"),
-          input_type = "number",
-          text = ""
-        }
-      },
-      buttons = {
-        {
-          {
-            text = _("Cancel"),
-            id = "close",
-            callback = function()
-              return UIManager:close(dialog)
-            end
-          },
-          {
-            text = _("Add"),
-            callback = function()
-              return self:add_scale(dialog)
-            end
-          }
-        }
-      }
-    })
-    UIManager:show(dialog)
-    return dialog:onShowKeyboard()
-  end,
-  add_scale = function(self, dialog)
-    local fields = dialog:getFields()
-    local label = fields[1]
-    local formula = fields[2]
-    local min_value = tonumber(fields[3])
-    local max_value = tonumber(fields[4])
-    local decades = tonumber(fields[5])
-    if not (label and #label > 0) then
-      UIManager:show(InfoMessage:new({
-        text = _("The label is required.")
-      }))
-      return 
-    end
-    if not (min_value and max_value) then
-      UIManager:show(InfoMessage:new({
-        text = _("Minimum and maximum must be numbers.")
-      }))
-      return 
-    end
-    local opts = {
-      label = label,
-      formula = formula,
-      range = {
-        min_value,
-        max_value
-      }
-    }
-    if decades and decades > 0 then
-      opts.decades = decades
-    end
-    local scale, err = self.model:add_custom_scale(opts)
-    if not (scale) then
-      UIManager:show(InfoMessage:new({
-        text = tostring(err)
-      }))
-      return 
-    end
-    self:place_scale(scale)
-    UIManager:close(dialog)
-    self:save()
-    return UIManager:setDirty(self, "partial")
-  end,
-  place_scale = function(self, scale)
-    local _list_0 = self.model.rings
-    for _index_0 = 1, #_list_0 do
-      local ring = _list_0[_index_0]
-      local _list_1 = {
-        "outer",
-        "inner"
-      }
-      for _index_1 = 1, #_list_1 do
-        local side = _list_1[_index_1]
-        if not (ring[side]) then
-          ring[side] = scale
-          return true
-        end
+      local tab = _list_0[_index_0]
+      if tab.id == "main" then
+        return tab
       end
     end
-    return false
+    return nil
   end,
-  open_remove_scale_menu = function(self)
-    self:close_menu()
-    local customs = self.model.custom_scales
-    if not (#customs > 0) then
-      UIManager:show(InfoMessage:new({
-        text = _("No custom scale to remove.")
-      }))
-      return 
+  show_top_menu = function(self)
+    if self.top_menu then
+      return true
     end
-    local buttons = { }
-    for _index_0 = 1, #customs do
-      local scale = customs[_index_0]
-      local label = scale.label
-      buttons[#buttons + 1] = {
-        {
-          text = label,
-          callback = function()
-            return self:remove_scale(label)
-          end
-        }
-      }
+    local viewer = self
+    local settings_tab = {
+      icon = "appbar.settings",
+      text = _("Slide rule")
+    }
+    local on_change
+    on_change = function(reason)
+      return viewer:on_settings_changed(reason)
     end
-    buttons[#buttons + 1] = {
+    local items = Settings.menu_items(on_change, self:settings_context())
+    for _index_0 = 1, #items do
+      local item = items[_index_0]
+      table.insert(settings_tab, item)
+    end
+    table.insert(settings_tab, {
+      text = _("Close"),
+      callback = function()
+        return viewer:close_top_menu()
+      end
+    })
+    local tab_item_table = {
+      settings_tab,
       {
-        text = _("Back"),
+        icon = "appbar.filebrowser",
+        text = _("File manager"),
+        remember = false,
         callback = function()
-          return self:open_menu()
+          return viewer:on_file_browser()
         end
       }
     }
-    return self:show_menu_dialog(_("Remove a custom scale"), buttons)
+    local main_tab = self:main_menu_tab()
+    if main_tab then
+      table.insert(tab_item_table, main_tab)
+    end
+    local container = CenterContainer:new({
+      covers_header = true,
+      ignore = "height",
+      dimen = Screen:getSize()
+    })
+    local menu = TouchMenu:new({
+      width = Screen:getWidth(),
+      last_index = self.last_top_tab,
+      tab_item_table = tab_item_table,
+      show_parent = container
+    })
+    menu.close_callback = function()
+      return viewer:close_top_menu()
+    end
+    container[1] = menu
+    self.top_menu = menu
+    self.top_menu_container = container
+    UIManager:show(container)
+    return true
   end,
-  remove_scale = function(self, label)
-    self.model:remove_scale(label)
-    self:close_menu()
-    self:save()
-    return UIManager:setDirty(self, "partial")
+  close_top_menu = function(self)
+    if not (self.top_menu) then
+      return false
+    end
+    local menu = self.top_menu
+    local container = self.top_menu_container
+    if menu.last_index then
+      self.last_top_tab = menu.last_index
+    end
+    self.top_menu = nil
+    self.top_menu_container = nil
+    if container then
+      UIManager:close(container)
+    end
+    UIManager:setDirty(self, "full")
+    return true
+  end,
+  on_file_browser = function(self)
+    self:close_top_menu()
+    self:onClose()
+    local ReaderUI = require("apps/reader/readerui")
+    ReaderUI:showFileManager()
+    return true
   end
 })
 local SlideRule = WidgetContainer:extend({
@@ -529,14 +472,58 @@ local SlideRule = WidgetContainer:extend({
     })
     return self.ui.menu:registerToMainMenu(self)
   end,
+  main_menu_context = function(self)
+    if self.rule_widget then
+      return self.rule_widget:settings_context()
+    end
+    local state = load_state()
+    local model = new_model()
+    if type(state.model_data) == "table" then
+      model:restore(state.model_data)
+    end
+    local flat = state.flat
+    return {
+      get_model = function()
+        return model
+      end,
+      get_flat = function()
+        return flat
+      end,
+      set_flat = function(value)
+        flat = value and true or false
+        return save_state(model, flat)
+      end,
+      save = function()
+        return save_state(model, flat)
+      end,
+      place_scale = function(scale)
+        return place_first_free(model, scale)
+      end
+    }
+  end,
   addToMainMenu = function(self, menu_items)
+    local settings = Settings.menu_items(nil, self:main_menu_context())
     menu_items.sliderule = {
       text = _("Slide rule"),
       sorting_hint = "tools",
-      callback = function()
-        return self:open_rule()
-      end
+      sub_item_table = {
+        {
+          text = _("Open"),
+          callback = function()
+            return self:open_rule()
+          end
+        },
+        {
+          text = _("Settings"),
+          sub_item_table = settings
+        }
+      }
     }
+  end,
+  forget_rule = function(self, widget)
+    if self.rule_widget == widget then
+      self.rule_widget = nil
+    end
   end,
   open_rule = function(self)
     if self.rule_widget then
@@ -545,11 +532,18 @@ local SlideRule = WidgetContainer:extend({
       self.rule_widget = nil
     end
     local state = load_state()
-    self.rule_widget = SlideRuleWidget:new({
+    local plugin = self
+    local widget = nil
+    widget = SlideRuleWidget:new({
       model_data = state.model_data,
-      flat = state.flat
+      flat = state.flat,
+      parent_ui = self.ui,
+      on_closed = function()
+        return plugin:forget_rule(widget)
+      end
     })
-    return UIManager:show(self.rule_widget)
+    self.rule_widget = widget
+    return UIManager:show(widget)
   end,
   onOpenSlideRule = function(self)
     self:open_rule()
