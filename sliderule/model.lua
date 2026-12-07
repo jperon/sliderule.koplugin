@@ -97,6 +97,49 @@ new_model = function(opts)
     model.global_rotation = 0
     return model
   end
+  model.add_ring = function(self)
+    table.insert(model.rings, {
+      inner = nil,
+      outer = nil,
+      rotatable = false,
+      rotation = 0
+    })
+    return #model.rings
+  end
+  model.remove_ring = function(self, index)
+    if not (type(index) == "number" and model.rings[index]) then
+      return false
+    end
+    table.remove(model.rings, index)
+    return true
+  end
+  model.set_ring_scale = function(self, index, side, label)
+    local ring = model.rings[index]
+    if not (ring) then
+      return false
+    end
+    if not (side == "inner" or side == "outer") then
+      return false
+    end
+    if label == nil or label == "" then
+      ring[side] = nil
+      return true
+    end
+    local scale = model:scale_by_label(label)
+    if not (scale) then
+      return false
+    end
+    ring[side] = scale
+    return true
+  end
+  model.set_ring_rotatable = function(self, index, rotatable)
+    local ring = model.rings[index]
+    if not (ring) then
+      return false
+    end
+    ring.rotatable = rotatable and true or false
+    return true
+  end
   model.read_at_cursor = function(self)
     local results = { }
     for ring_index, ring in ipairs(model.rings) do

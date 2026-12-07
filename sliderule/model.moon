@@ -72,6 +72,44 @@ new_model = (opts = {}) ->
     model.global_rotation = 0
     model
 
+  -- Ring editing (reference app.coffee _addRing/_removeRing/_setRingScale/
+  -- _toggleRingRotatable). Rings are inside-out, so a new ring goes at the
+  -- end of the list: it is the outermost one. Returns its index.
+  model.add_ring = =>
+    table.insert model.rings, {
+      inner: nil
+      outer: nil
+      rotatable: false
+      rotation: 0
+    }
+    #model.rings
+
+  model.remove_ring = (index) =>
+    unless type(index) == "number" and model.rings[index]
+      return false
+    table.remove model.rings, index
+    true
+
+  -- side is "inner" or "outer"; label nil clears the slot. A label may be
+  -- used by several rings at once (duplicates are allowed by design).
+  model.set_ring_scale = (index, side, label) =>
+    ring = model.rings[index]
+    return false unless ring
+    return false unless side == "inner" or side == "outer"
+    if label == nil or label == ""
+      ring[side] = nil
+      return true
+    scale = model\scale_by_label label
+    return false unless scale
+    ring[side] = scale
+    true
+
+  model.set_ring_rotatable = (index, rotatable) =>
+    ring = model.rings[index]
+    return false unless ring
+    ring.rotatable = rotatable and true or false
+    true
+
   -- Equivalent of the reference readAtCursor: the cursor angle in each
   -- scale's own frame, then the inverse formula.
   model.read_at_cursor = =>

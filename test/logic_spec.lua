@@ -177,6 +177,73 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- model: ring editing (add/remove, scale slots, duplicates, persistence)
+-- ---------------------------------------------------------------------------
+do
+  local m = models.new_model()
+  check("rings: two defaults, inside-out", #m.rings == 2
+    and m.rings[1].outer.label == "D" and m.rings[2].inner.label == "C")
+
+  -- add_ring appends an empty, fixed ring: the outermost one
+  local index = m:add_ring()
+  check("rings: add returns the new index", index == 3, index)
+  check("rings: added ring is outermost and empty", #m.rings == 3
+    and m.rings[3].inner == nil and m.rings[3].outer == nil and m.rings[3].rotatable == false)
+
+  -- scale slots: both sides, clearing, and refusals
+  check("rings: set inner scale", m:set_ring_scale(3, "inner", "K") == true
+    and m.rings[3].inner.label == "K")
+  check("rings: set outer scale", m:set_ring_scale(3, "outer", "A") == true
+    and m.rings[3].outer.label == "A")
+  check("rings: clear a slot with nil", m:set_ring_scale(3, "outer", nil) == true
+    and m.rings[3].outer == nil)
+  check("rings: unknown label is refused", m:set_ring_scale(3, "outer", "nope") == false
+    and m.rings[3].outer == nil)
+  check("rings: bad side is refused", m:set_ring_scale(3, "middle", "C") == false)
+  check("rings: bad index is refused", m:set_ring_scale(9, "inner", "C") == false)
+
+  -- rotatable flag
+  check("rings: movable", m:set_ring_rotatable(3, true) == true and m.rings[3].rotatable == true)
+  check("rings: fixed again", m:set_ring_rotatable(3, false) == true and m.rings[3].rotatable == false)
+  check("rings: bad index for movable", m:set_ring_rotatable(9, true) == false)
+
+  -- the same scale may sit on several rings: C on ring 2 (default) and ring 3
+  m:set_ring_scale(3, "inner", "C")
+  local c_rings = 0
+  for _, r in ipairs(m.rings) do
+    if r.inner and r.inner.label == "C" then c_rings = c_rings + 1 end
+  end
+  check("rings: duplicate C on two rings", c_rings == 2, c_rings)
+  local c_reads = 0
+  for _, r in ipairs(m:read_at_cursor()) do
+    if r.scale.label == "C" then c_reads = c_reads + 1 end
+  end
+  check("rings: duplicate C is read twice", c_reads == 2, c_reads)
+
+  -- serialize/restore keeps the duplicates
+  local data = m:serialize()
+  check("rings: serialize keeps 3 rings", #data.rings == 3, #data.rings)
+  local m2 = models.new_model():restore(data)
+  check("rings: restore keeps 3 rings", #m2.rings == 3, #m2.rings)
+  check("rings: restore keeps duplicate C",
+    m2.rings[2].inner and m2.rings[2].inner.label == "C"
+    and m2.rings[3].inner and m2.rings[3].inner.label == "C")
+
+  -- remove_ring removes the middle one and shifts the outer ones
+  check("rings: remove middle", m:remove_ring(2) == true and #m.rings == 2)
+  check("rings: outer ring shifted to index 2", m.rings[2].inner ~= nil
+    and m.rings[2].inner.label == "C")
+  check("rings: bad remove is refused", m:remove_ring(9) == false and #m.rings == 2)
+
+  -- remove_scale clears the ring slots that used the removed custom scale
+  local custom = m:add_custom_scale({ label = "ZZ", formula = "x", range = { 0, 5 } })
+  check("rings: custom scale added", custom ~= nil)
+  m:set_ring_scale(1, "inner", "ZZ")
+  m:remove_scale("ZZ")
+  check("rings: removing a custom scale clears its ring slots", m.rings[1].inner == nil)
+end
+
+-- ---------------------------------------------------------------------------
 -- raster
 -- ---------------------------------------------------------------------------
 do
