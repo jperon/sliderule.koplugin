@@ -138,6 +138,7 @@ SlideRuleWidget = InputContainer\extend {
     @last_top_tab = 1
     @light_paint_pending = false
     @last_light_paint = nil
+    @last_paint_end = nil
     -- UIManager calls scheduled actions as plain functions: keep one stable
     -- wrapper per widget so unschedule can find it again.
     @light_paint_task = -> @light_paint_tick!
@@ -188,6 +189,9 @@ SlideRuleWidget = InputContainer\extend {
     -- one full render with the final position.
     paint bb, @layout\primitives{ light: @layout.dragging and true or false }
     @paint_readout bb
+    -- Stamped after the paint, not before: while it runs, no event is handled,
+    -- so the pans received meanwhile are only delivered once it ends.
+    @last_paint_end = Time.now!
 
   -- --- readout ----------------------------------------------------------
 
@@ -307,7 +311,14 @@ SlideRuleWidget = InputContainer\extend {
     -- Safety net: no pan event for too long means the release was lost (or
     -- became a swipe): finish the drag to guarantee the full render.
     drag = @layout.dragging
-    if drag.last_pan and Time.to_s(Time.since(drag.last_pan)) > DRAG_STALE_TIMEOUT
+    last_activity = drag.last_pan
+    -- A repaint blocks the event loop, so the pans received meanwhile are only
+    -- delivered after it, however long it took. Measure the inactivity from
+    -- the end of the last paint as well, or a slow repaint (landscape) makes
+    -- every pan look stale and the drag never moves the rule.
+    if @last_paint_end and (not last_activity or @last_paint_end > last_activity)
+      last_activity = @last_paint_end
+    if last_activity and Time.to_s(Time.since(last_activity)) > DRAG_STALE_TIMEOUT
       @finish_drag!
       return
     UIManager\setDirty @, "ui"

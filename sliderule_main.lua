@@ -152,6 +152,7 @@ local SlideRuleWidget = InputContainer:extend({
     self.last_top_tab = 1
     self.light_paint_pending = false
     self.last_light_paint = nil
+    self.last_paint_end = nil
     self.light_paint_task = function()
       return self:light_paint_tick()
     end
@@ -220,7 +221,8 @@ local SlideRuleWidget = InputContainer:extend({
     paint(bb, self.layout:primitives({
       light = self.layout.dragging and true or false
     }))
-    return self:paint_readout(bb)
+    self:paint_readout(bb)
+    self.last_paint_end = Time.now()
   end,
   readout_line_metrics = function(self)
     if not (self.readout_line_h) then
@@ -374,7 +376,11 @@ local SlideRuleWidget = InputContainer:extend({
       return 
     end
     local drag = self.layout.dragging
-    if drag.last_pan and Time.to_s(Time.since(drag.last_pan)) > DRAG_STALE_TIMEOUT then
+    local last_activity = drag.last_pan
+    if self.last_paint_end and (not last_activity or self.last_paint_end > last_activity) then
+      last_activity = self.last_paint_end
+    end
+    if last_activity and Time.to_s(Time.since(last_activity)) > DRAG_STALE_TIMEOUT then
       self:finish_drag()
       return 
     end
