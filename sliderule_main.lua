@@ -42,6 +42,7 @@ local DEFAULT_MENU_ZONE_EXT = {
   h = 1 / 5
 }
 local LIGHT_REPAINT_INTERVAL = 0.08
+local DRAG_STALE_TIMEOUT = 0.5
 local read_menu_zone
 read_menu_zone = function(key, fallback)
   local defaults = _G.G_defaults
@@ -168,6 +169,12 @@ local SlideRuleWidget = InputContainer:extend({
         HoldRelease = {
           GestureRange:new({
             ges = "hold_release",
+            range = range
+          })
+        },
+        Swipe = {
+          GestureRange:new({
+            ges = "swipe",
             range = range
           })
         },
@@ -305,6 +312,7 @@ local SlideRuleWidget = InputContainer:extend({
       self.layout:down(x, y)
       self.last_light_paint = nil
     end
+    self.layout.dragging.last_pan = Time.now()
     self.layout:move(x, y)
     self:pull_state()
     return self:request_light_paint()
@@ -327,7 +335,13 @@ local SlideRuleWidget = InputContainer:extend({
     if not (self.layout.dragging) then
       return 
     end
-    return UIManager:setDirty(self, "ui")
+    local drag = self.layout.dragging
+    if drag.last_pan and Time.to_s(Time.since(drag.last_pan)) > DRAG_STALE_TIMEOUT then
+      self:finish_drag()
+      return 
+    end
+    UIManager:setDirty(self, "ui")
+    return self:request_light_paint()
   end,
   cancel_light_paint = function(self)
     if self.light_paint_pending then
@@ -363,6 +377,22 @@ local SlideRuleWidget = InputContainer:extend({
   end,
   onHoldRelease = function(self, arg, ges)
     self:finish_drag(ges.pos.x, ges.pos.y)
+    return true
+  end,
+  onSwipe = function(self, arg, ges)
+    if self.layout.dragging then
+      local end_pos = ges.end_pos
+      if end_pos then
+        self:finish_drag(end_pos.x, end_pos.y)
+      else
+        self:finish_drag()
+      end
+      return true
+    end
+    self.ignore_pan = false
+    if self:in_menu_zone(ges.pos.x, ges.pos.y) then
+      return false
+    end
     return true
   end,
   onTap = function(self, arg, ges)

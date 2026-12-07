@@ -38,6 +38,13 @@ DEFAULT_MENU_ZONE_EXT = {x: 1 / 4, y: 0, w: 2 / 4, h: 1 / 5}
 -- takes seconds). The release cancels it and paints the full rule once.
 LIGHT_REPAINT_INTERVAL = 0.08
 
+-- A quick pan ends as a swipe instead of a pan_release (gesturedetector.lua,
+-- Contact:handleSwipe), and a device may lose the release event entirely.
+-- Without a net, layout.dragging would stay set and only the light preview
+-- would ever be painted: after this many seconds without a pan event, the
+-- drag is finished so the full rule is rendered.
+DRAG_STALE_TIMEOUT = 0.5
+
 -- KOReader's own menu tap zones, as ratios of the screen. They are read from
 -- G_defaults at runtime so a user who customised them in "Advanced settings"
 -- gets the same reach as in the reader. The fallbacks are KOReader's defaults.
@@ -123,6 +130,7 @@ SlideRuleWidget = InputContainer\extend {
         HoldPan: { GestureRange\new ges: "hold_pan", range: range }
         PanRelease: { GestureRange\new ges: "pan_release", range: range }
         HoldRelease: { GestureRange\new ges: "hold_release", range: range }
+        Swipe: { GestureRange\new ges: "swipe", range: range }
         Tap: { GestureRange\new ges: "tap", range: range }
       }
     if Device\hasKeys!
@@ -230,6 +238,9 @@ SlideRuleWidget = InputContainer\extend {
       @layout\down x, y
       -- A fresh gesture paints its first preview immediately.
       @last_light_paint = nil
+    -- Remember when a pan last moved the drag: light_paint_tick uses it to
+    -- spot a drag whose release event never arrived.
+    @layout.dragging.last_pan = Time.now!
     @layout\move x, y
     @pull_state!
     -- A pan event is cheap state only: the pending light repaint, at most one
@@ -253,7 +264,16 @@ SlideRuleWidget = InputContainer\extend {
     @last_light_paint = Time.now!
     -- Released meanwhile: the release repaint is already a full render.
     return unless @layout.dragging
+    -- Safety net: no pan event for too long means the release was lost (or
+    -- became a swipe): finish the drag to guarantee the full render.
+    drag = @layout.dragging
+    if drag.last_pan and Time.to_s(Time.since(drag.last_pan)) > DRAG_STALE_TIMEOUT
+      @finish_drag!
+      return
     UIManager\setDirty @, "ui"
+    -- Keep the tick scheduled while the drag is active so the stale check
+    -- runs even if no further pan event arrives.
+    @request_light_paint!
 
   cancel_light_paint: =>
     if @light_paint_pending
@@ -291,6 +311,24 @@ SlideRuleWidget = InputContainer\extend {
 
   onHoldRelease: (arg, ges) =>
     @finish_drag ges.pos.x, ges.pos.y
+    true
+
+  -- A quick pan ends as a swipe, not a pan_release (gesturedetector.lua,
+  -- Contact:handleSwipe): close any drag here. For a swipe, ges.pos is the
+  -- *start* point; the lift point is ges.end_pos.
+  onSwipe: (arg, ges) =>
+    if @layout.dragging
+      end_pos = ges.end_pos
+      if end_pos
+        @finish_drag end_pos.x, end_pos.y
+      else
+        @finish_drag!
+      return true
+    -- Isolated swipe: nothing to finish, only clear the gesture state. Swallow
+    -- it so it does not reach the widget underneath; a swipe from the top
+    -- strip still belongs to KOReader's menu and passes through.
+    @ignore_pan = false
+    return false if @in_menu_zone ges.pos.x, ges.pos.y
     true
 
   onTap: (arg, ges) =>
