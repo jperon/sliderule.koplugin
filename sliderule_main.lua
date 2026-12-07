@@ -44,6 +44,19 @@ local DEFAULT_MENU_ZONE_EXT = {
 }
 local LIGHT_REPAINT_INTERVAL = 0.08
 local DRAG_STALE_TIMEOUT = 0.5
+local decide_light_paint
+decide_light_paint = function(pan_since_paint, idle, stale_timeout)
+  if stale_timeout == nil then
+    stale_timeout = DRAG_STALE_TIMEOUT
+  end
+  if idle and idle > stale_timeout then
+    return "finish"
+  end
+  if pan_since_paint then
+    return "paint"
+  end
+  return "wait"
+end
 local read_menu_zone
 read_menu_zone = function(key, fallback)
   local defaults = _G.G_defaults
@@ -153,6 +166,7 @@ local SlideRuleWidget = InputContainer:extend({
     self.light_paint_pending = false
     self.last_light_paint = nil
     self.last_paint_end = nil
+    self.pan_since_paint = false
     self.light_paint_task = function()
       return self:light_paint_tick()
     end
@@ -354,6 +368,7 @@ local SlideRuleWidget = InputContainer:extend({
     end
     self.layout.dragging.last_pan = Time.now()
     self.layout:move(x, y)
+    self.pan_since_paint = true
     self:pull_state()
     return self:request_light_paint()
   end,
@@ -380,11 +395,21 @@ local SlideRuleWidget = InputContainer:extend({
     if self.last_paint_end and (not last_activity or self.last_paint_end > last_activity) then
       last_activity = self.last_paint_end
     end
-    if last_activity and Time.to_s(Time.since(last_activity)) > DRAG_STALE_TIMEOUT then
+    local idle
+    if last_activity then
+      idle = Time.to_s(Time.since(last_activity))
+    else
+      idle = nil
+    end
+    local action = decide_light_paint(self.pan_since_paint, idle)
+    if action == "finish" then
       self:finish_drag()
       return 
     end
-    UIManager:setDirty(self, "ui")
+    if action == "paint" then
+      self.pan_since_paint = false
+      UIManager:setDirty(self, "ui")
+    end
     return self:request_light_paint()
   end,
   cancel_light_paint = function(self)
@@ -399,6 +424,7 @@ local SlideRuleWidget = InputContainer:extend({
     end
     self.ignore_pan = false
     self.layout:up()
+    self.pan_since_paint = false
     self:pull_state()
     self:cancel_light_paint()
     return UIManager:setDirty(self, "partial")
@@ -780,4 +806,5 @@ local SlideRule = WidgetContainer:extend({
     return true
   end
 })
+SlideRule.decide_light_paint = decide_light_paint
 return SlideRule

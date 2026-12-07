@@ -648,6 +648,71 @@ do
       d_count, tostring(d_up), c_count, tostring(c_down), f1.bottom, f2.top))
 end
 
+-- ---------------------------------------------------------------------------
+-- light_paint_tick : décision pure (sliderule_main, chargé sans KOReader)
+-- ---------------------------------------------------------------------------
+do
+  -- Le shell KOReader dépend de tout le frontend : ses modules sont remplacés
+  -- par des fantômes, seule la décision pure « repeindre / attendre /
+  -- terminer » de light_paint_tick est testée.
+  local Dummy
+  Dummy = setmetatable({}, {
+    __index = function() return Dummy end,
+    __newindex = function() end,
+    __call = function() return Dummy end,
+  })
+  -- extend doit rendre une vraie table : la fonction testée est attachée à la
+  -- classe renvoyée par sliderule_main.
+  local function class_stub()
+    local class = {}
+    function class:extend(fields)
+      local c = {}
+      for k, v in pairs(fields) do c[k] = v end
+      c.__index = c
+      return c
+    end
+    return class
+  end
+  local stubbed = {
+    "ffi/blitbuffer", "ui/widget/container/centercontainer", "datastorage",
+    "device", "dispatcher", "ui/font", "ui/geometry", "ui/gesturerange",
+    "luasettings", "ui/rendertext", "sliderule_settings", "ui/widget/textwidget",
+    "ui/time", "ui/widget/touchmenu", "ui/uimanager", "sliderule_i18n",
+    "sliderule.model", "sliderule.geometry", "sliderule.koreader_painter",
+  }
+  for _, module_name in ipairs(stubbed) do
+    local name = module_name
+    package.preload[name] = function() return Dummy end
+  end
+  package.preload["ui/widget/container/inputcontainer"] = class_stub
+  package.preload["ui/widget/container/widgetcontainer"] = class_stub
+
+  local shell = require("sliderule_main")
+  local decide = shell.decide_light_paint
+  check("light_paint_tick: décision exposée", type(decide) == "function")
+  if type(decide) == "function" then
+    local timeout = 0.5
+    check("light_paint_tick: un pan nouveau repeint", decide(true, 0.01, timeout) == "paint")
+    check("light_paint_tick: sans pan nouveau, pas de repeint", decide(false, 0.1, timeout) == "wait")
+    check("light_paint_tick: inactivité > délai termine", decide(false, 0.6, timeout) == "finish")
+    check("light_paint_tick: pan ancien termine aussi", decide(true, 0.6, timeout) == "finish")
+    check("light_paint_tick: aucune activité connue attend", decide(false, nil, timeout) == "wait")
+    check("light_paint_tick: délai par défaut", decide(false, 0.6) == "finish")
+    -- Sans pan nouveau, les ticks successifs finissent par expirer : aucun
+    -- repeint ne repousse last_paint_end (le défaut corrigé).
+    local paints, actions = 0, {}
+    local idle = 0
+    while idle < 1 do
+      local action = decide(false, idle, timeout)
+      actions[#actions + 1] = action
+      if action == "paint" then paints = paints + 1 end
+      idle = idle + 0.08
+    end
+    check("light_paint_tick: aucun repeint sans pan, puis fin", paints == 0
+      and actions[#actions] == "finish", table.concat(actions, ","))
+  end
+end
+
 if failures > 0 then
   print(string.format("%d/%d checks failed", failures, checks))
   os.exit(1)

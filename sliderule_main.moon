@@ -45,6 +45,16 @@ LIGHT_REPAINT_INTERVAL = 0.08
 -- drag is finished so the full rule is rendered.
 DRAG_STALE_TIMEOUT = 0.5
 
+-- Decision for one light repaint tick, kept pure so it can be unit-tested
+-- without KOReader: "finish" when the drag has been idle for longer than
+-- stale_timeout (the release was lost), "paint" when a pan moved the drag
+-- since the last light repaint, "wait" otherwise. idle is the number of
+-- seconds since the last activity (pan or paint), or nil when none is known.
+decide_light_paint = (pan_since_paint, idle, stale_timeout = DRAG_STALE_TIMEOUT) ->
+  return "finish" if idle and idle > stale_timeout
+  return "paint" if pan_since_paint
+  "wait"
+
 -- KOReader's own menu tap zones, as ratios of the screen. They are read from
 -- G_defaults at runtime so a user who customised them in "Advanced settings"
 -- gets the same reach as in the reader. The fallbacks are KOReader's defaults.
@@ -139,6 +149,7 @@ SlideRuleWidget = InputContainer\extend {
     @light_paint_pending = false
     @last_light_paint = nil
     @last_paint_end = nil
+    @pan_since_paint = false
     -- UIManager calls scheduled actions as plain functions: keep one stable
     -- wrapper per widget so unschedule can find it again.
     @light_paint_task = -> @light_paint_tick!
@@ -286,6 +297,8 @@ SlideRuleWidget = InputContainer\extend {
     -- spot a drag whose release event never arrived.
     @layout.dragging.last_pan = Time.now!
     @layout\move x, y
+    -- A pan really moved the drag: the next light tick may repaint once.
+    @pan_since_paint = true
     @pull_state!
     -- A pan event is cheap state only: the pending light repaint, at most one
     -- per LIGHT_REPAINT_INTERVAL, reads the latest position when it runs.
@@ -318,12 +331,20 @@ SlideRuleWidget = InputContainer\extend {
     -- every pan look stale and the drag never moves the rule.
     if @last_paint_end and (not last_activity or @last_paint_end > last_activity)
       last_activity = @last_paint_end
-    if last_activity and Time.to_s(Time.since(last_activity)) > DRAG_STALE_TIMEOUT
+    idle = if last_activity then Time.to_s Time.since last_activity else nil
+    action = decide_light_paint @pan_since_paint, idle
+    if action == "finish"
       @finish_drag!
       return
-    UIManager\setDirty @, "ui"
+    if action == "paint"
+      -- Repaint only for a pan not painted yet: a repaint on every tick would
+      -- refresh last_paint_end forever and the stale timeout would never
+      -- expire if the release is lost.
+      @pan_since_paint = false
+      UIManager\setDirty @, "ui"
     -- Keep the tick scheduled while the drag is active so the stale check
-    -- runs even if no further pan event arrives.
+    -- runs even if no further pan event arrives. With no new pan nothing
+    -- repaints, so last_paint_end stops advancing and the timeout can expire.
     @request_light_paint!
 
   cancel_light_paint: =>
@@ -338,6 +359,7 @@ SlideRuleWidget = InputContainer\extend {
       @layout\move x, y
     @ignore_pan = false
     @layout\up!
+    @pan_since_paint = false
     @pull_state!
     @cancel_light_paint!
     UIManager\setDirty @, "partial"
@@ -678,5 +700,9 @@ SlideRule = WidgetContainer\extend {
     @open_rule!
     true
 }
+
+-- Pure decision used by light_paint_tick, exposed for the unit tests
+-- (test/logic_spec.lua) that run without KOReader.
+SlideRule.decide_light_paint = decide_light_paint
 
 SlideRule
