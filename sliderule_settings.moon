@@ -101,6 +101,10 @@ remove_items = (ctx, on_change) ->
     items = { { text: _("No custom scale to remove"), enabled: false } }
   items
 
+-- Every label goes through gettext as an English msgid, like score.koplugin:
+-- KOReader's catalog supplies the French text when it has an entry, otherwise
+-- the msgid is shown unchanged. Never hardcode a French label here.
+
 menu_items = (on_change, ctx) ->
   on_change = (->) unless on_change
   {

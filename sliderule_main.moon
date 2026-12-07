@@ -111,6 +111,9 @@ SlideRuleWidget = InputContainer\extend {
       cursor_angle: model.cursor_angle
       global_rotation: model.global_rotation
       min_tick_angle: model.min_tick_angle
+      -- The reference caps flat bands at 110 CSS px; scale that to this
+      -- screen's size instead of a fixed pixel count.
+      band_height_cap: Screen\scaleBySize 110
       is_visible: (scale) -> scale ~= nil and model\visible scale.label
     }
     if Device\isTouchDevice!

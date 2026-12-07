@@ -18,6 +18,7 @@ import format_tick_label from require "sliderule.scales"
 -- free to map them to its own palette; nothing here assumes color.
 colors = {
   paper: 1
+  disc: 0.97
   shade: 0.92
   rule: 0.7
   tick_minor: 0.55
@@ -58,6 +59,7 @@ new_layout = (opts = {}) ->
     last_ring_extra: 0
     band_width: 0
     band_height: 0
+    band_height_cap: opts.band_height_cap or 110
     start_y: 0
     margin_px: 0
     bottom_inset: opts.bottom_inset or 0
@@ -81,13 +83,15 @@ new_layout = (opts = {}) ->
       layout.cy = h / 2
       layout.outer_radius = max 0, min(w, h) / 2 - 8
     n = #layout.rings
-    -- Rings share the whole disc above the readout band. Only a small hub is
-    -- kept for the global-rotation drag area, so every ring is thick enough
-    -- for its ticks and labels instead of being squeezed near the rim.
-    hub_r = layout.outer_radius * 0.08
-    layout.ring_width = if n > 0 then (layout.outer_radius - hub_r) / n else 0
-    -- Ring 1 is the innermost: only it borders the empty hub, so only it may
-    -- borrow from the hub when it carries two scales (reference layout).
+    -- Reference layout: ringWidth = outerRadius / (nCircles * 1.5 + 1). The
+    -- remainder is the central hub, kept free for the global-rotation drag.
+    layout.ring_width = if n > 0 then layout.outer_radius / (n * 1.5 + 1) else 0
+    -- The innermost ring's inner edge borders the empty hub (not another
+    -- ring), so unlike every other ring it can grow into that space if it
+    -- needs the extra room -- e.g. it carries two scales -- without
+    -- disturbing any other ring's layout. Only borrow from the hub when
+    -- necessary, and never past a small minimum so a pivot area always
+    -- remains (reference resize()).
     last_ring = layout.rings[1]
     last_has_both = last_ring and (layout.is_visible last_ring.outer) and (layout.is_visible last_ring.inner)
     hole_r = layout.outer_radius - n * layout.ring_width
@@ -112,10 +116,11 @@ new_layout = (opts = {}) ->
     else
       layout.effective_min_tick_angle = layout.min_tick_angle
     n = #layout.rings
-    -- Bands share the whole height above the readout band instead of being
-    -- squeezed around the middle under a fixed cap.
-    layout.band_height = if n > 0 then h / n else 0
-    layout.start_y = 0
+    -- Reference FlatRuler: cap the band height (the KOReader layer passes a
+    -- DPI-scaled cap) and center the stack vertically instead of stretching
+    -- it over the whole screen.
+    layout.band_height = if n > 0 then min(h / (n * 1.5 + 1), layout.band_height_cap) else 0
+    layout.start_y = (h - n * layout.band_height) / 2
 
   layout.resize = (width, height) =>
     layout.width = width if width
@@ -269,7 +274,7 @@ new_layout = (opts = {}) ->
     outer_r = layout.outer_radius
     n = #layout.rings
     unless light
-      table.insert prims, { kind: "circle", cx: cx, cy: cy, r: outer_r + 4, w: 0, color: colors.paper }
+      table.insert prims, { kind: "circle", cx: cx, cy: cy, r: outer_r + 4, w: 0, color: colors.disc }
     table.insert prims, { kind: "circle", cx: cx, cy: cy, r: outer_r + 4, w: 1, color: colors.rule }
     unless light
       -- Rotatable ring shading as a thick stroked circle covering the annulus
@@ -326,10 +331,11 @@ new_layout = (opts = {}) ->
     letter_font_size = label_font_size * (17 / 22)
     label_gap = label_font_size * 0.3 + 5
     label_half_height = label_font_size * 0.4
-    -- Tick length follows the ring thickness: a thick ring gets long,
-    -- clearly distinct major/medium/minor graduations instead of a fixed
-    -- 20 px cap that made every scale look flat near the rim.
-    max_tick_len = max 6, min(budget * 0.55, budget - label_gap - label_half_height - 2)
+    -- Tick length follows the ring thickness, capped at the reference's
+    -- 20 px: a thick ring gets clearly distinct major/medium/minor
+    -- graduations without the long radial strokes that used to cross the
+    -- numerals and the neighbouring ring (reference maxTickLen).
+    max_tick_len = max 6, min(20, budget - label_gap - label_half_height - 2)
     approx_label_r = tick_radius + tick_dir * (max_tick_len + label_gap)
     min_label_angle = 0
     letter_min_angle = 0
@@ -502,7 +508,9 @@ new_layout = (opts = {}) ->
     band_height = bottom - top
     budget = if has_both then band_height / 2 else band_height
     font_size = max 9, min(20, budget * (if has_both then 0.5 else 0.3))
-    max_tick_len = max 6, min(budget * 0.4, 64, budget - font_size - 4)
+    -- Same cap as the reference FlatRuler: 18 px at most, never past the
+    -- label's own line.
+    max_tick_len = max 6, min(18, budget - font_size - 4)
     ticks = scale\generate_ticks layout.effective_min_tick_angle
     repeats = ceil(layout.width / layout.band_width) + 2
 

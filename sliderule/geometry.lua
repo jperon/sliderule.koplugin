@@ -7,6 +7,7 @@ local format_tick_label
 format_tick_label = require("sliderule.scales").format_tick_label
 local colors = {
   paper = 1,
+  disc = 0.97,
   shade = 0.92,
   rule = 0.7,
   tick_minor = 0.55,
@@ -54,6 +55,7 @@ new_layout = function(opts)
     last_ring_extra = 0,
     band_width = 0,
     band_height = 0,
+    band_height_cap = opts.band_height_cap or 110,
     start_y = 0,
     margin_px = 0,
     bottom_inset = opts.bottom_inset or 0,
@@ -78,9 +80,8 @@ new_layout = function(opts)
       layout.outer_radius = max(0, min(w, h) / 2 - 8)
     end
     local n = #layout.rings
-    local hub_r = layout.outer_radius * 0.08
     if n > 0 then
-      layout.ring_width = (layout.outer_radius - hub_r) / n
+      layout.ring_width = layout.outer_radius / (n * 1.5 + 1)
     else
       layout.ring_width = 0
     end
@@ -112,11 +113,11 @@ new_layout = function(opts)
     end
     local n = #layout.rings
     if n > 0 then
-      layout.band_height = h / n
+      layout.band_height = min(h / (n * 1.5 + 1), layout.band_height_cap)
     else
       layout.band_height = 0
     end
-    layout.start_y = 0
+    layout.start_y = (h - n * layout.band_height) / 2
   end
   layout.resize = function(self, width, height)
     if width then
@@ -409,7 +410,7 @@ new_layout = function(opts)
         cy = cy,
         r = outer_r + 4,
         w = 0,
-        color = colors.paper
+        color = colors.disc
       })
     end
     table.insert(prims, {
@@ -580,7 +581,7 @@ new_layout = function(opts)
     local letter_font_size = label_font_size * (17 / 22)
     local label_gap = label_font_size * 0.3 + 5
     local label_half_height = label_font_size * 0.4
-    local max_tick_len = max(6, min(budget * 0.55, budget - label_gap - label_half_height - 2))
+    local max_tick_len = max(6, min(20, budget - label_gap - label_half_height - 2))
     local approx_label_r = tick_radius + tick_dir * (max_tick_len + label_gap)
     local min_label_angle = 0
     local letter_min_angle = 0
@@ -902,7 +903,7 @@ new_layout = function(opts)
         return 0.3
       end
     end)())))
-    local max_tick_len = max(6, min(budget * 0.4, 64, budget - font_size - 4))
+    local max_tick_len = max(6, min(18, budget - font_size - 4))
     local ticks = scale:generate_ticks(layout.effective_min_tick_angle)
     local repeats = ceil(layout.width / layout.band_width) + 2
     local instances = { }

@@ -189,14 +189,16 @@ Le mode plat reprend la disposition de `FlatRuler` (bandes horizontales,
 marges de 4,5 %, seuil de lisibilité de 3 px par graduation) : une rotation
 d'anneau y devient un décalage horizontal, 360° = une largeur de bande.
 
-En circulaire, les anneaux remplissent le disque disponible au-dessus de la
-bande de lectures (seul un petit moyeu reste libre pour la rotation globale)
-et la longueur des graduations suit l'épaisseur de l'anneau, si bien que
-majeures, moyennes et mineures restent nettement distinctes. En plat, les
-bandes se partagent toute la hauteur disponible, le curseur ne traverse que
-les bandes et les étiquettes sont placées au-delà des graduations.
-`bottom_inset` réserve la bande de lectures en bas de l'écran dans les deux
-modes.
+En circulaire, la largeur des anneaux suit la référence
+(`ringWidth = outerRadius / (nCircles * 1.5 + 1)`) : le moyeu central reste
+vide pour la rotation globale, et la longueur des graduations est plafonnée à
+20 px, si bien que majeures, moyennes et mineures restent nettement
+distinctes sans longs traits radiaux qui traversent les chiffres. En plat, les
+bandes sont hautes de `min(hauteur / (nBandes * 1.5 + 1), plafond)` (le
+plafond de 110 px de la référence, mis à l'échelle de l'écran par la couche
+KOReader) et centrées verticalement ; le curseur ne traverse que les bandes et
+les étiquettes sont placées au-delà des graduations. `bottom_inset` réserve la
+bande de lectures en bas de l'écran dans les deux modes.
 
 ### `sliderule.raster`
 
