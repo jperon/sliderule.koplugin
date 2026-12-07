@@ -256,15 +256,16 @@ new_layout = (opts = {}) ->
 
   -- --- Drawing primitives ---
 
-  -- opts.light builds the fast preview used while dragging: ring contours,
-  -- major graduations with their numerals and the cursor only, with no minor
-  -- graduations and no wide fills. It assumes the target already has a clean
+  -- opts.light builds the preview used while dragging: the same graduations
+  -- (all of them, same coordinates and widths), numerals, scale letters and
+  -- cursor as the full render. Only the wide fills (background disc, ring
+  -- shading) are left out; it assumes the target already has a clean
   -- background.
   layout.primitives = (opts = {}) =>
     opts = opts or {}
     light = opts.light and true or false
     if layout.mode == "flat"
-      layout\primitives_flat light
+      layout\primitives_flat!
     else
       layout\primitives_circular light
 
@@ -287,19 +288,10 @@ new_layout = (opts = {}) ->
           { outer: ring_outer, inner: ring_inner } = layout\ring_radii i
           mid = (ring_outer + ring_inner) / 2
           table.insert prims, { kind: "circle", cx: cx, cy: cy, r: mid, w: ring_outer - ring_inner, color: colors.shade }
-    if light
-      -- Adjacent rings share their boundary circle: draw each one once.
-      for i = 1, n
-        { outer: ring_outer } = layout\ring_radii i
-        table.insert prims, { kind: "circle", cx: cx, cy: cy, r: ring_outer, w: 1, color: colors.rule }
-      if n > 0
-        { inner: inner_most } = layout\ring_radii 1
-        table.insert prims, { kind: "circle", cx: cx, cy: cy, r: inner_most, w: 1, color: colors.rule }
-    else
-      for i = 1, n
-        { outer: ring_outer, inner: ring_inner } = layout\ring_radii i
-        table.insert prims, { kind: "circle", cx: cx, cy: cy, r: ring_outer, w: 1, color: colors.rule }
-        table.insert prims, { kind: "circle", cx: cx, cy: cy, r: ring_inner, w: 1, color: colors.rule }
+    for i = 1, n
+      { outer: ring_outer, inner: ring_inner } = layout\ring_radii i
+      table.insert prims, { kind: "circle", cx: cx, cy: cy, r: ring_outer, w: 1, color: colors.rule }
+      table.insert prims, { kind: "circle", cx: cx, cy: cy, r: ring_inner, w: 1, color: colors.rule }
     for i = 1, n
       ring = layout.rings[i]
       { outer: ring_outer, inner: ring_inner } = layout\ring_radii i
@@ -309,14 +301,14 @@ new_layout = (opts = {}) ->
         scale = ring[side]
         continue unless layout.is_visible scale
         continue if scale.error
-        layout\draw_scale prims, scale, ring_outer, ring_inner, rotation, side, i, has_both, light
+        layout\draw_scale prims, scale, ring_outer, ring_inner, rotation, side, i, has_both
     angle = radians layout.cursor_angle - 90
     r2 = outer_r + 8
     table.insert prims, { kind: "line", x1: cx, y1: cy, x2: cx + r2 * cos(angle), y2: cy + r2 * sin(angle), w: 2, color: colors.cursor }
     table.insert prims, { kind: "circle", cx: cx + r2 * cos(angle), cy: cy + r2 * sin(angle), r: 4, w: 0, color: colors.cursor }
     prims
 
-  layout.draw_scale = (prims, scale, ring_outer, ring_inner, rotation, side, ring_index, has_both, light) =>
+  layout.draw_scale = (prims, scale, ring_outer, ring_inner, rotation, side, ring_index, has_both) =>
     cx = layout.cx
     cy = layout.cy
     is_outer = side == "outer"
@@ -347,53 +339,49 @@ new_layout = (opts = {}) ->
     scale_label_offset = letter_min_angle + 2 + label_slot * 12
 
     -- Where level-1 numerals will actually land, so the scale letter can be
-    -- placed in a free angular slot (reference _drawScale). The light preview
-    -- draws no letter, so it skips the whole search.
+    -- placed in a free angular slot (reference _drawScale).
     label_offset = scale_label_offset
-    unless light
-      occupied = {}
-      prev_occupied = nil
-      for tick in *ticks
-        continue unless (tick.level or 1) == 1
-        angle = scale\value_to_angle tick.value
-        continue unless angle
-        if prev_occupied
-          diff = abs(angle - prev_occupied) % 360
-          diff = 360 - diff if diff > 180
-          continue if diff < min_label_angle
-        prev_occupied = angle
-        table.insert occupied, normalize_angle angle + rotation
-      spread = 0
-      while spread <= 60
-        candidates = if spread == 0
-          { scale_label_offset }
-        else
-          { scale_label_offset + spread, scale_label_offset - spread }
-        clear_candidate = nil
-        for candidate in *candidates
-          norm = normalize_angle candidate
-          clear = true
-          for occupied_angle in *occupied
-            d = abs(norm - occupied_angle) % 360
-            d = 360 - d if d > 180
-            if d < letter_min_angle
-              clear = false
-              break
-          if clear
-            clear_candidate = norm
+    occupied = {}
+    prev_occupied = nil
+    for tick in *ticks
+      continue unless (tick.level or 1) == 1
+      angle = scale\value_to_angle tick.value
+      continue unless angle
+      if prev_occupied
+        diff = abs(angle - prev_occupied) % 360
+        diff = 360 - diff if diff > 180
+        continue if diff < min_label_angle
+      prev_occupied = angle
+      table.insert occupied, normalize_angle angle + rotation
+    spread = 0
+    while spread <= 60
+      candidates = if spread == 0
+        { scale_label_offset }
+      else
+        { scale_label_offset + spread, scale_label_offset - spread }
+      clear_candidate = nil
+      for candidate in *candidates
+        norm = normalize_angle candidate
+        clear = true
+        for occupied_angle in *occupied
+          d = abs(norm - occupied_angle) % 360
+          d = 360 - d if d > 180
+          if d < letter_min_angle
+            clear = false
             break
-        if clear_candidate
-          label_offset = clear_candidate
+        if clear
+          clear_candidate = norm
           break
-        spread += 3
+      if clear_candidate
+        label_offset = clear_candidate
+        break
+      spread += 3
 
     last_label_angle = nil
     for tick in *ticks
       angle = scale\value_to_angle tick.value
       continue unless angle
       level = tick.level or 1
-      -- Light preview: major graduations only.
-      continue if light and level ~= 1
       total_angle = angle + rotation - 90
       is_half = abs((tick.value % 1) - 0.5) < 0.01
       tick_len = 0
@@ -404,9 +392,8 @@ new_layout = (opts = {}) ->
         tick_len = max_tick_len
         line_width = 2.5
         font_size = label_font_size
-        -- The numerals are cheap (a text primitive each) and make the
-        -- preview while dragging much easier to read, so light keeps them;
-        -- the same spacing filter as the full render applies below.
+        -- Numerals are cheap (a text primitive each); the spacing filter
+        -- below keeps neighbouring ones from overlapping.
         show_label = true
       elseif level == 2
         tick_len = if is_half then max_tick_len * 0.88 else max_tick_len * 0.65
@@ -465,21 +452,20 @@ new_layout = (opts = {}) ->
         }
 
     -- Scale letter at the numeral radius, fixed on screen (reference).
-    unless light
-      letter_rad = radians label_offset - 90
-      lx = cx + approx_label_r * cos(letter_rad)
-      ly = cy + approx_label_r * sin(letter_rad)
-      table.insert prims, {
-        kind: "text"
-        x: lx
-        y: ly
-        text: scale.label
-        size: letter_font_size
-        angle: label_offset
-        color: colors.scale_label
-      }
+    letter_rad = radians label_offset - 90
+    lx = cx + approx_label_r * cos(letter_rad)
+    ly = cy + approx_label_r * sin(letter_rad)
+    table.insert prims, {
+      kind: "text"
+      x: lx
+      y: ly
+      text: scale.label
+      size: letter_font_size
+      angle: label_offset
+      color: colors.scale_label
+    }
 
-  layout.primitives_flat = (light) =>
+  layout.primitives_flat = =>
     prims = {}
     n = #layout.rings
     for i = 1, n
@@ -493,7 +479,7 @@ new_layout = (opts = {}) ->
         scale = ring[side]
         continue unless layout.is_visible scale
         continue if scale.error
-        layout\draw_scale_flat prims, scale, top, bottom, rotation, side, has_both, light
+        layout\draw_scale_flat prims, scale, top, bottom, rotation, side, has_both
     cursor_x = normalize_angle(layout.cursor_angle) / 360 * layout.band_width + layout.margin_px
     -- The cursor only spans the bands: it used to cross the whole screen,
     -- including the old title bar and the readout area.
@@ -504,7 +490,7 @@ new_layout = (opts = {}) ->
       table.insert prims, { kind: "circle", cx: cursor_x, cy: last_band.bottom - 6, r: 4, w: 0, color: colors.cursor }
     prims
 
-  layout.draw_scale_flat = (prims, scale, top, bottom, rotation, side, has_both, light) =>
+  layout.draw_scale_flat = (prims, scale, top, bottom, rotation, side, has_both) =>
     return if layout.band_width <= 0
     is_outer = side == "outer"
     -- Bands stack inside-out: band i (ring i) is above band i+1, and the
@@ -531,8 +517,6 @@ new_layout = (opts = {}) ->
       angle = scale\value_to_angle tick.value
       continue unless angle
       level = tick.level or 1
-      -- Light preview: major graduations only.
-      continue if light and level ~= 1
       phase = normalize_angle(angle + rotation) / 360 * layout.band_width
       is_half = abs((tick.value % 1) - 0.5) < 0.01
       tick_len = 0
@@ -541,7 +525,6 @@ new_layout = (opts = {}) ->
       if level == 1
         tick_len = max_tick_len
         line_width = 2.5
-        -- Numerals are kept in the light preview, as in circular mode.
         show_label = true
       elseif level == 2
         tick_len = if is_half then max_tick_len * 0.88 else max_tick_len * 0.65
@@ -611,8 +594,7 @@ new_layout = (opts = {}) ->
         color: tick_color
       }
       last_label_right = inst.x + label_width / 2
-    -- The letter's placement is trivial here (left margin, y derived from
-    -- the baseline), so the light preview keeps it too.
+    -- The letter sits in the left margin, its y derived from the baseline.
     letter_y = baseline + tick_dir * (max_tick_len + font_size)
     if tick_dir > 0
       letter_y = min bottom - font_size / 2, letter_y

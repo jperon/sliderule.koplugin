@@ -392,7 +392,7 @@ new_layout = function(opts)
     opts = opts or { }
     local light = opts.light and true or false
     if layout.mode == "flat" then
-      return layout:primitives_flat(light)
+      return layout:primitives_flat()
     else
       return layout:primitives_circular(light)
     end
@@ -442,55 +442,28 @@ new_layout = function(opts)
         end
       end
     end
-    if light then
-      for i = 1, n do
-        local ring_outer
-        ring_outer = layout:ring_radii(i).outer
-        table.insert(prims, {
-          kind = "circle",
-          cx = cx,
-          cy = cy,
-          r = ring_outer,
-          w = 1,
-          color = colors.rule
-        })
+    for i = 1, n do
+      local ring_outer, ring_inner
+      do
+        local _obj_0 = layout:ring_radii(i)
+        ring_outer, ring_inner = _obj_0.outer, _obj_0.inner
       end
-      if n > 0 then
-        local inner_most
-        inner_most = layout:ring_radii(1).inner
-        table.insert(prims, {
-          kind = "circle",
-          cx = cx,
-          cy = cy,
-          r = inner_most,
-          w = 1,
-          color = colors.rule
-        })
-      end
-    else
-      for i = 1, n do
-        local ring_outer, ring_inner
-        do
-          local _obj_0 = layout:ring_radii(i)
-          ring_outer, ring_inner = _obj_0.outer, _obj_0.inner
-        end
-        table.insert(prims, {
-          kind = "circle",
-          cx = cx,
-          cy = cy,
-          r = ring_outer,
-          w = 1,
-          color = colors.rule
-        })
-        table.insert(prims, {
-          kind = "circle",
-          cx = cx,
-          cy = cy,
-          r = ring_inner,
-          w = 1,
-          color = colors.rule
-        })
-      end
+      table.insert(prims, {
+        kind = "circle",
+        cx = cx,
+        cy = cy,
+        r = ring_outer,
+        w = 1,
+        color = colors.rule
+      })
+      table.insert(prims, {
+        kind = "circle",
+        cx = cx,
+        cy = cy,
+        r = ring_inner,
+        w = 1,
+        color = colors.rule
+      })
     end
     for i = 1, n do
       local ring = layout.rings[i]
@@ -518,7 +491,7 @@ new_layout = function(opts)
             _continue_0 = true
             break
           end
-          layout:draw_scale(prims, scale, ring_outer, ring_inner, rotation, side, i, has_both, light)
+          layout:draw_scale(prims, scale, ring_outer, ring_inner, rotation, side, i, has_both)
           _continue_0 = true
         until true
         if not _continue_0 then
@@ -547,7 +520,7 @@ new_layout = function(opts)
     })
     return prims
   end
-  layout.draw_scale = function(self, prims, scale, ring_outer, ring_inner, rotation, side, ring_index, has_both, light)
+  layout.draw_scale = function(self, prims, scale, ring_outer, ring_inner, rotation, side, ring_index, has_both)
     local cx = layout.cx
     local cy = layout.cy
     local is_outer = side == "outer"
@@ -598,80 +571,78 @@ new_layout = function(opts)
     end)())
     local scale_label_offset = letter_min_angle + 2 + label_slot * 12
     local label_offset = scale_label_offset
-    if not (light) then
-      local occupied = { }
-      local prev_occupied = nil
-      for _index_0 = 1, #ticks do
-        local _continue_0 = false
-        repeat
-          local tick = ticks[_index_0]
-          if not ((tick.level or 1) == 1) then
-            _continue_0 = true
-            break
-          end
-          local angle = scale:value_to_angle(tick.value)
-          if not (angle) then
-            _continue_0 = true
-            break
-          end
-          if prev_occupied then
-            local diff = abs(angle - prev_occupied) % 360
-            if diff > 180 then
-              diff = 360 - diff
-            end
-            if diff < min_label_angle then
-              _continue_0 = true
-              break
-            end
-          end
-          prev_occupied = angle
-          table.insert(occupied, normalize_angle(angle + rotation))
+    local occupied = { }
+    local prev_occupied = nil
+    for _index_0 = 1, #ticks do
+      local _continue_0 = false
+      repeat
+        local tick = ticks[_index_0]
+        if not ((tick.level or 1) == 1) then
           _continue_0 = true
-        until true
-        if not _continue_0 then
           break
         end
-      end
-      local spread = 0
-      while spread <= 60 do
-        local candidates
-        if spread == 0 then
-          candidates = {
-            scale_label_offset
-          }
-        else
-          candidates = {
-            scale_label_offset + spread,
-            scale_label_offset - spread
-          }
+        local angle = scale:value_to_angle(tick.value)
+        if not (angle) then
+          _continue_0 = true
+          break
         end
-        local clear_candidate = nil
-        for _index_0 = 1, #candidates do
-          local candidate = candidates[_index_0]
-          local norm = normalize_angle(candidate)
-          local clear = true
-          for _index_1 = 1, #occupied do
-            local occupied_angle = occupied[_index_1]
-            local d = abs(norm - occupied_angle) % 360
-            if d > 180 then
-              d = 360 - d
-            end
-            if d < letter_min_angle then
-              clear = false
-              break
-            end
+        if prev_occupied then
+          local diff = abs(angle - prev_occupied) % 360
+          if diff > 180 then
+            diff = 360 - diff
           end
-          if clear then
-            clear_candidate = norm
+          if diff < min_label_angle then
+            _continue_0 = true
             break
           end
         end
-        if clear_candidate then
-          label_offset = clear_candidate
+        prev_occupied = angle
+        table.insert(occupied, normalize_angle(angle + rotation))
+        _continue_0 = true
+      until true
+      if not _continue_0 then
+        break
+      end
+    end
+    local spread = 0
+    while spread <= 60 do
+      local candidates
+      if spread == 0 then
+        candidates = {
+          scale_label_offset
+        }
+      else
+        candidates = {
+          scale_label_offset + spread,
+          scale_label_offset - spread
+        }
+      end
+      local clear_candidate = nil
+      for _index_0 = 1, #candidates do
+        local candidate = candidates[_index_0]
+        local norm = normalize_angle(candidate)
+        local clear = true
+        for _index_1 = 1, #occupied do
+          local occupied_angle = occupied[_index_1]
+          local d = abs(norm - occupied_angle) % 360
+          if d > 180 then
+            d = 360 - d
+          end
+          if d < letter_min_angle then
+            clear = false
+            break
+          end
+        end
+        if clear then
+          clear_candidate = norm
           break
         end
-        spread = spread + 3
       end
+      if clear_candidate then
+        label_offset = clear_candidate
+        break
+      end
+      spread = spread + 3
     end
     local last_label_angle = nil
     for _index_0 = 1, #ticks do
@@ -684,10 +655,6 @@ new_layout = function(opts)
           break
         end
         local level = tick.level or 1
-        if light and level ~= 1 then
-          _continue_0 = true
-          break
-        end
         local total_angle = angle + rotation - 90
         local is_half = abs((tick.value % 1) - 0.5) < 0.01
         local tick_len = 0
@@ -778,22 +745,20 @@ new_layout = function(opts)
         break
       end
     end
-    if not (light) then
-      local letter_rad = radians(label_offset - 90)
-      local lx = cx + approx_label_r * cos(letter_rad)
-      local ly = cy + approx_label_r * sin(letter_rad)
-      return table.insert(prims, {
-        kind = "text",
-        x = lx,
-        y = ly,
-        text = scale.label,
-        size = letter_font_size,
-        angle = label_offset,
-        color = colors.scale_label
-      })
-    end
+    local letter_rad = radians(label_offset - 90)
+    local lx = cx + approx_label_r * cos(letter_rad)
+    local ly = cy + approx_label_r * sin(letter_rad)
+    return table.insert(prims, {
+      kind = "text",
+      x = lx,
+      y = ly,
+      text = scale.label,
+      size = letter_font_size,
+      angle = label_offset,
+      color = colors.scale_label
+    })
   end
-  layout.primitives_flat = function(self, light)
+  layout.primitives_flat = function(self)
     local prims = { }
     local n = #layout.rings
     for i = 1, n do
@@ -840,7 +805,7 @@ new_layout = function(opts)
             _continue_0 = true
             break
           end
-          layout:draw_scale_flat(prims, scale, top, bottom, rotation, side, has_both, light)
+          layout:draw_scale_flat(prims, scale, top, bottom, rotation, side, has_both)
           _continue_0 = true
         until true
         if not _continue_0 then
@@ -872,7 +837,7 @@ new_layout = function(opts)
     end
     return prims
   end
-  layout.draw_scale_flat = function(self, prims, scale, top, bottom, rotation, side, has_both, light)
+  layout.draw_scale_flat = function(self, prims, scale, top, bottom, rotation, side, has_both)
     if layout.band_width <= 0 then
       return 
     end
@@ -917,10 +882,6 @@ new_layout = function(opts)
           break
         end
         local level = tick.level or 1
-        if light and level ~= 1 then
-          _continue_0 = true
-          break
-        end
         local phase = normalize_angle(angle + rotation) / 360 * layout.band_width
         local is_half = abs((tick.value % 1) - 0.5) < 0.01
         local tick_len = 0

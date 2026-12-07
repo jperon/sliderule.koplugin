@@ -10,8 +10,9 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
   central tourne toute la règle ; glisser sur le reste déplace le curseur.
   Le tap place le curseur à l'angle touché. Pendant le glissement l'écran
   n'est rafraîchi qu'au plus ~12 fois par seconde avec un aperçu rapide
-  (contours, graduations majeures et leurs chiffres) ; au lâcher, la règle
-  s'arrête à la position du doigt et est redessinée en entier une seule fois.
+  (contours, toutes les graduations, leurs chiffres et les lettres d'échelle,
+  sans les remplissages larges) ; au lâcher, la règle s'arrête à la position
+  du doigt et est redessinée en entier une seule fois.
 - **Menu** : un tap dans la zone de menu de KOReader (bande du haut, comme
   dans le lecteur) ouvre le menu du haut ; la touche Menu l'ouvre aussi. Son
   onglet « Slide rule » regroupe tous les réglages : réinitialiser, mode
@@ -166,14 +167,14 @@ layout:up()
 layout:primitives(opts) -> {primitive, ...}
 ```
 
-`primitives{light = true}` produit un aperçu rapide pour le glissement :
-contours des anneaux ou des bandes, graduations majeures avec leurs chiffres et
-curseur seulement, sans graduations mineures ni remplissage large (il suppose un
-fond déjà propre). Les chiffres coûtent une primitive texte chacun, négligeable
-à l'affichage. En plat, la lettre d'échelle est aussi conservée : son placement
-(y déduit de la ligne de base, marge gauche) est trivial. En circulaire elle est
-omise : la placer librement demande de parcourir les angles déjà occupés par les
-chiffres. Sans option, le rendu complet est inchangé et reste le défaut.
+`primitives{light = true}` produit l'aperçu utilisé pendant le glissement :
+les mêmes graduations (toutes, mêmes coordonnées et épaisseurs), les mêmes
+chiffres, lettres d'échelle et curseur que le rendu complet ; seuls les
+remplissages larges (disque de fond, ombrage des anneaux rotatifs) sont omis,
+et il suppose un fond déjà propre. Tous les traits coûtent ~1,5 ms par image,
+négligeable à l'affichage : rien n'est retiré qui gênerait l'ajustement précis.
+En plat il n'y a aucun remplissage large : l'aperçu léger est identique au
+rendu complet. Sans option, le rendu complet est inchangé et reste le défaut.
 
 Primitives indépendantes du moteur :
 

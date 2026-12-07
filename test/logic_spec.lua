@@ -346,38 +346,43 @@ do
   check("geometry: primitives have the documented shape", shaped)
   check("geometry: lines, texts and circles are all emitted", kinds.line and kinds.text and kinds.circle)
 
-  -- Light preview used while dragging: fewer primitives (contours, major
-  -- ticks and their numerals, cursor), and its numerals are exactly the full
-  -- render's major ones, at the same coordinates.
+  -- Light preview used while dragging: it contains every line and every text
+  -- of the full render at the same coordinates; only the wide fills
+  -- (background disc, ring shading) are left out.
   local light_layout = geometry.new_layout({ width = 1072, height = 1448, rings = models.new_model().rings })
   local full_preview = light_layout:primitives()
   local light_preview = light_layout:primitives({ light = true })
-  check("geometry: light preview is under half of full",
-    #light_preview < #full_preview * 0.5,
-    ("light %d, full %d"):format(#light_preview, #full_preview))
-  local function text_key(p)
-    return ("%s|%.17g|%.17g|%.17g|%.17g|%s"):format(
+  local function prim_key(p)
+    if p.kind == "line" then
+      return ("line|%.17g|%.17g|%.17g|%.17g|%.17g|%s"):format(
+        p.x1, p.y1, p.x2, p.y2, p.w, tostring(p.color))
+    end
+    return ("text|%s|%.17g|%.17g|%.17g|%.17g|%s"):format(
       p.text, p.x, p.y, p.size, p.angle, tostring(p.color))
   end
-  local function text_keys(list, keep)
+  local function keys_of(list, kind)
     local out = {}
     for _, p in ipairs(list) do
-      if p.kind == "text" and (keep == nil or keep(p)) then
-        out[#out + 1] = text_key(p)
+      if p.kind == kind then
+        out[#out + 1] = prim_key(p)
       end
     end
     table.sort(out)
     return out
   end
-  -- The scale letter is left out of the circular light preview (placing it
-  -- needs an angular search), so compare against the full render without it.
-  local full_labels = text_keys(full_preview, function(p)
-    return p.color ~= geometry.colors.scale_label
-  end)
-  local light_texts = text_keys(light_preview)
-  check("geometry: light preview keeps the major numerals, same coordinates",
-    #light_texts > 0 and table.concat(light_texts, "\n") == table.concat(full_labels, "\n"),
-    ("light %d texts, full %d labels"):format(#light_texts, #full_labels))
+  local full_lines = keys_of(full_preview, "line")
+  local light_lines = keys_of(light_preview, "line")
+  check("geometry: light preview keeps every line, same coordinates",
+    #light_lines > 0 and table.concat(light_lines, "\n") == table.concat(full_lines, "\n"),
+    ("light %d lines, full %d lines"):format(#light_lines, #full_lines))
+  local full_texts = keys_of(full_preview, "text")
+  local light_texts = keys_of(light_preview, "text")
+  check("geometry: light preview keeps every text, same coordinates",
+    #light_texts > 0 and table.concat(light_texts, "\n") == table.concat(full_texts, "\n"),
+    ("light %d texts, full %d texts"):format(#light_texts, #full_texts))
+  check("geometry: light preview still drops the wide fills",
+    #light_preview < #full_preview,
+    ("light %d, full %d"):format(#light_preview, #full_preview))
   local function has_cursor(list)
     for _, p in ipairs(list) do
       if p.color == geometry.colors.cursor then return true end
@@ -549,15 +554,17 @@ do
   local flat_prims = flat:primitives()
   check("geometry flat: primitives produced", #flat_prims > 0)
 
-  -- Flat light preview keeps every text of the full render: the major
-  -- numerals and the scale letter (its placement is trivial in flat mode).
+  -- Flat mode has no wide fills, so the light preview is the full render:
+  -- every line and text, same coordinates.
   local flat_light = flat:primitives({ light = true })
-  check("geometry flat: light preview is under half of full",
-    #flat_light < #flat_prims * 0.5,
-    ("light %d, full %d"):format(#flat_light, #flat_prims))
-  local flat_texts = text_keys(flat_prims)
-  local flat_light_texts = text_keys(flat_light)
-  check("geometry flat: light preview keeps the text, same coordinates",
+  local flat_full_lines = keys_of(flat_prims, "line")
+  local flat_light_lines = keys_of(flat_light, "line")
+  check("geometry flat: light preview keeps every line, same coordinates",
+    #flat_light_lines > 0 and table.concat(flat_light_lines, "\n") == table.concat(flat_full_lines, "\n"),
+    ("light %d lines, full %d lines"):format(#flat_light_lines, #flat_full_lines))
+  local flat_texts = keys_of(flat_prims, "text")
+  local flat_light_texts = keys_of(flat_light, "text")
+  check("geometry flat: light preview keeps every text, same coordinates",
     #flat_light_texts > 0 and table.concat(flat_light_texts, "\n") == table.concat(flat_texts, "\n"),
     ("light %d texts, full %d texts"):format(#flat_light_texts, #flat_texts))
 
