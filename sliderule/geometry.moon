@@ -60,12 +60,13 @@ new_layout = (opts = {}) ->
     band_height: 0
     start_y: 0
     margin_px: 0
+    bottom_inset: opts.bottom_inset or 0
     effective_min_tick_angle: opts.min_tick_angle or 3
   }
 
   layout.resize_circular = =>
     w = layout.width
-    h = layout.height
+    h = max 0, layout.height - layout.bottom_inset
     if layout.off_center
       if w >= h
         layout.cx = w / 2
@@ -80,7 +81,11 @@ new_layout = (opts = {}) ->
       layout.cy = h / 2
       layout.outer_radius = max 0, min(w, h) / 2 - 8
     n = #layout.rings
-    layout.ring_width = if n > 0 then layout.outer_radius / (n * 1.5 + 1) else 0
+    -- Rings share the whole disc above the readout band. Only a small hub is
+    -- kept for the global-rotation drag area, so every ring is thick enough
+    -- for its ticks and labels instead of being squeezed near the rim.
+    hub_r = layout.outer_radius * 0.08
+    layout.ring_width = if n > 0 then (layout.outer_radius - hub_r) / n else 0
     -- Ring 1 is the innermost: only it borders the empty hub, so only it may
     -- borrow from the hub when it carries two scales (reference layout).
     last_ring = layout.rings[1]
@@ -95,7 +100,7 @@ new_layout = (opts = {}) ->
 
   layout.resize_flat = =>
     w = layout.width
-    h = layout.height
+    h = max 0, layout.height - layout.bottom_inset
     margin_fraction = 0.045
     layout.band_width = if w > 0 then w / (1 + 2 * margin_fraction) else 0
     layout.margin_px = margin_fraction * layout.band_width
@@ -107,8 +112,10 @@ new_layout = (opts = {}) ->
     else
       layout.effective_min_tick_angle = layout.min_tick_angle
     n = #layout.rings
-    layout.band_height = min h / (n * 1.5 + 1), 110
-    layout.start_y = (h - n * layout.band_height) / 2
+    -- Bands share the whole height above the readout band instead of being
+    -- squeezed around the middle under a fixed cap.
+    layout.band_height = if n > 0 then h / n else 0
+    layout.start_y = 0
 
   layout.resize = (width, height) =>
     layout.width = width if width
@@ -302,7 +309,10 @@ new_layout = (opts = {}) ->
     letter_font_size = label_font_size * (17 / 22)
     label_gap = label_font_size * 0.3 + 5
     label_half_height = label_font_size * 0.4
-    max_tick_len = max 6, min(20, budget - label_gap - label_half_height - 2)
+    -- Tick length follows the ring thickness: a thick ring gets long,
+    -- clearly distinct major/medium/minor graduations instead of a fixed
+    -- 20 px cap that made every scale look flat near the rim.
+    max_tick_len = max 6, min(budget * 0.55, budget - label_gap - label_half_height - 2)
     approx_label_r = tick_radius + tick_dir * (max_tick_len + label_gap)
     min_label_angle = 0
     letter_min_angle = 0
@@ -453,8 +463,13 @@ new_layout = (opts = {}) ->
         continue if scale.error
         layout\draw_scale_flat prims, scale, top, bottom, rotation, side, has_both
     cursor_x = normalize_angle(layout.cursor_angle) / 360 * layout.band_width + layout.margin_px
-    table.insert prims, { kind: "line", x1: cursor_x, y1: 0, x2: cursor_x, y2: layout.height, w: 2, color: colors.cursor }
-    table.insert prims, { kind: "circle", cx: cursor_x, cy: layout.height - 6, r: 4, w: 0, color: colors.cursor }
+    -- The cursor only spans the bands: it used to cross the whole screen,
+    -- including the old title bar and the readout area.
+    if n > 0
+      first_band = layout\band_y_range 1
+      last_band = layout\band_y_range n
+      table.insert prims, { kind: "line", x1: cursor_x, y1: first_band.top, x2: cursor_x, y2: last_band.bottom, w: 2, color: colors.cursor }
+      table.insert prims, { kind: "circle", cx: cursor_x, cy: last_band.bottom - 6, r: 4, w: 0, color: colors.cursor }
     prims
 
   layout.draw_scale_flat = (prims, scale, top, bottom, rotation, side, has_both) =>
@@ -465,7 +480,7 @@ new_layout = (opts = {}) ->
     band_height = bottom - top
     budget = if has_both then band_height / 2 else band_height
     font_size = max 9, min(20, budget * (if has_both then 0.5 else 0.3))
-    max_tick_len = max 6, min(18, budget - font_size - 4)
+    max_tick_len = max 6, min(budget * 0.4, 64, budget - font_size - 4)
     ticks = scale\generate_ticks layout.effective_min_tick_angle
     repeats = ceil(layout.width / layout.band_width) + 2
 
@@ -506,7 +521,11 @@ new_layout = (opts = {}) ->
         }
     table.sort instances, (a, b) -> a.x < b.x
 
-    last_label_right = -1e30
+    -- The scale letter is drawn in the left margin, past the tick ends:
+    -- reserve its width so no numeral is drawn over it.
+    letter_width = #scale.label * font_size * 0.6
+    last_label_right = 24 + letter_width + 4
+    label_half = font_size * 0.5
     for inst in *instances
       tick_color = if inst.is_half
         colors.accent
@@ -531,20 +550,33 @@ new_layout = (opts = {}) ->
       label_width = #label * font_size * 0.6
       label_left = inst.x - label_width / 2
       continue if label_left < last_label_right + 2
+      -- The text primitive is centered on y: push the whole glyph box past
+      -- the tick end so numerals never sit on the graduations, and keep it
+      -- inside the band.
+      label_y = baseline + tick_dir * (inst.tick_len + label_half + 3)
+      if tick_dir > 0
+        label_y = min bottom - label_half, label_y
+      else
+        label_y = max top + label_half, label_y
       table.insert prims, {
         kind: "text"
         x: inst.x
-        y: baseline + tick_dir * (inst.tick_len + 2)
+        y: label_y
         text: label
         size: font_size
         angle: 0
         color: tick_color
       }
       last_label_right = inst.x + label_width / 2
+    letter_y = baseline + tick_dir * (max_tick_len + font_size)
+    if tick_dir > 0
+      letter_y = min bottom - font_size / 2, letter_y
+    else
+      letter_y = max top + font_size / 2, letter_y
     table.insert prims, {
       kind: "text"
       x: 24
-      y: baseline + tick_dir * 2
+      y: letter_y
       text: scale.label
       size: font_size
       angle: 0

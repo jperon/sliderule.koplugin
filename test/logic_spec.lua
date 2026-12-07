@@ -298,17 +298,94 @@ do
   check("geometry: primitives have the documented shape", shaped)
   check("geometry: lines, texts and circles are all emitted", kinds.line and kinds.text and kinds.circle)
 
+  -- The rings share the whole disc (minus the readout band): the innermost
+  -- inner radius must be a small fraction of the available radius.
+  check("geometry: rings fill the disc",
+    (layout.outer_radius - r1.inner) >= 0.9 * layout.outer_radius,
+    ("ring 1 inner %s, radius %s"):format(r1.inner, layout.outer_radius))
+  local banded = geometry.new_layout({ width = 400, height = 400, bottom_inset = 80, rings = m.rings })
+  check("geometry: readout band shrinks the circular area",
+    close(banded.cy, 160) and banded.outer_radius <= 160 - 8,
+    ("cy %s radius %s"):format(banded.cy, banded.outer_radius))
+
+  -- Tick length is proportional to the ring thickness: major > medium >
+  -- minor, and even the minor ones stay visible.
+  local longest = {}
+  for _, p in ipairs(prims) do
+    if p.kind == "line" then
+      local len = math.sqrt((p.x2 - p.x1) ^ 2 + (p.y2 - p.y1) ^ 2)
+      local key = tostring(p.w)
+      longest[key] = math.max(longest[key] or 0, len)
+    end
+  end
+  local major, medium, minor = longest["2.5"] or 0, longest["1.2"] or 0, longest["0.8"] or 0
+  check("geometry: circular ticks scale with the ring",
+    major > medium and medium > minor and minor > 8,
+    ("major %s medium %s minor %s"):format(major, medium, minor))
+
   -- flat mode
   local flat = geometry.new_layout({ width = 400, height = 400, mode = "flat", rings = m.rings })
   local b1 = flat:band_y_range(1)
   local b2 = flat:band_y_range(2)
   check("geometry flat: bands stack", close(b1.bottom, b2.top))
+  check("geometry flat: bands fill the height",
+    close(b1.top, 0) and close(b2.bottom, 400) and close(b1.bottom - b1.top, 200))
   local fev = flat:down(100, (b2.top + b2.bottom) / 2)
   check("geometry flat: down in rotatable band", fev ~= nil and fev.type == "ring" and fev.index == 2)
   local fev2 = flat:move(150, (b2.top + b2.bottom) / 2)
   check("geometry flat: move rotates the band", fev2 ~= nil and fev2.rotation > 0)
   flat:up()
-  check("geometry flat: primitives produced", #flat:primitives() > 0)
+  local flat_prims = flat:primitives()
+  check("geometry flat: primitives produced", #flat_prims > 0)
+
+  -- The cursor is a vertical line spanning only the bands, not the whole
+  -- screen (it used to cross the title bar and the readout band).
+  local cursor_line = nil
+  for _, p in ipairs(flat_prims) do
+    if p.kind == "line" and p.x1 == p.x2 and math.abs(p.y2 - p.y1) > 100 then
+      cursor_line = p
+    end
+  end
+  check("geometry flat: cursor stays inside the bands",
+    cursor_line ~= nil and close(cursor_line.y1, b1.top) and close(cursor_line.y2, b2.bottom))
+
+  -- Numerals must sit past the tick ends, never on the graduations.
+  local function max_ticks(band)
+    local outer, inner = 0, 0
+    for _, p in ipairs(flat_prims) do
+      if p.kind == "line" and p.x1 == p.x2 and math.abs(p.y2 - p.y1) <= 100 then
+        local len = math.abs(p.y2 - p.y1)
+        if close(p.y1, band.top) then outer = math.max(outer, len) end
+        if close(p.y1, band.bottom) then inner = math.max(inner, len) end
+      end
+    end
+    return outer, inner
+  end
+  local labels_clear, label_detail = true, ""
+  for i, band in ipairs({ b1, b2 }) do
+    local outer, inner = max_ticks(band)
+    for _, p in ipairs(flat_prims) do
+      if p.kind == "text" and p.y > band.top and p.y < band.bottom then
+        local clear_outer = outer == 0 or p.y >= band.top + outer
+        local clear_inner = inner == 0 or p.y <= band.bottom - inner
+        local ok
+        if outer > 0 and inner > 0 then
+          ok = clear_outer or clear_inner
+        elseif outer > 0 then
+          ok = clear_outer
+        elseif inner > 0 then
+          ok = clear_inner
+        else
+          ok = true
+        end
+        if not ok then
+          labels_clear = false
+          label_detail = ("band %d text at %s (outer %s, inner %s)"):format(i, p.y, outer, inner)
+        end
+      end
+    end
+  end
+  check("geometry flat: labels stay clear of the ticks", labels_clear, label_detail)
 end
 
 if failures > 0 then

@@ -56,11 +56,12 @@ new_layout = function(opts)
     band_height = 0,
     start_y = 0,
     margin_px = 0,
+    bottom_inset = opts.bottom_inset or 0,
     effective_min_tick_angle = opts.min_tick_angle or 3
   }
   layout.resize_circular = function(self)
     local w = layout.width
-    local h = layout.height
+    local h = max(0, layout.height - layout.bottom_inset)
     if layout.off_center then
       if w >= h then
         layout.cx = w / 2
@@ -77,8 +78,9 @@ new_layout = function(opts)
       layout.outer_radius = max(0, min(w, h) / 2 - 8)
     end
     local n = #layout.rings
+    local hub_r = layout.outer_radius * 0.08
     if n > 0 then
-      layout.ring_width = layout.outer_radius / (n * 1.5 + 1)
+      layout.ring_width = (layout.outer_radius - hub_r) / n
     else
       layout.ring_width = 0
     end
@@ -95,7 +97,7 @@ new_layout = function(opts)
   end
   layout.resize_flat = function(self)
     local w = layout.width
-    local h = layout.height
+    local h = max(0, layout.height - layout.bottom_inset)
     local margin_fraction = 0.045
     if w > 0 then
       layout.band_width = w / (1 + 2 * margin_fraction)
@@ -109,8 +111,12 @@ new_layout = function(opts)
       layout.effective_min_tick_angle = layout.min_tick_angle
     end
     local n = #layout.rings
-    layout.band_height = min(h / (n * 1.5 + 1), 110)
-    layout.start_y = (h - n * layout.band_height) / 2
+    if n > 0 then
+      layout.band_height = h / n
+    else
+      layout.band_height = 0
+    end
+    layout.start_y = 0
   end
   layout.resize = function(self, width, height)
     if width then
@@ -538,7 +544,7 @@ new_layout = function(opts)
     local letter_font_size = label_font_size * (17 / 22)
     local label_gap = label_font_size * 0.3 + 5
     local label_half_height = label_font_size * 0.4
-    local max_tick_len = max(6, min(20, budget - label_gap - label_half_height - 2))
+    local max_tick_len = max(6, min(budget * 0.55, budget - label_gap - label_half_height - 2))
     local approx_label_r = tick_radius + tick_dir * (max_tick_len + label_gap)
     local min_label_angle = 0
     local letter_min_angle = 0
@@ -798,23 +804,27 @@ new_layout = function(opts)
       end
     end
     local cursor_x = normalize_angle(layout.cursor_angle) / 360 * layout.band_width + layout.margin_px
-    table.insert(prims, {
-      kind = "line",
-      x1 = cursor_x,
-      y1 = 0,
-      x2 = cursor_x,
-      y2 = layout.height,
-      w = 2,
-      color = colors.cursor
-    })
-    table.insert(prims, {
-      kind = "circle",
-      cx = cursor_x,
-      cy = layout.height - 6,
-      r = 4,
-      w = 0,
-      color = colors.cursor
-    })
+    if n > 0 then
+      local first_band = layout:band_y_range(1)
+      local last_band = layout:band_y_range(n)
+      table.insert(prims, {
+        kind = "line",
+        x1 = cursor_x,
+        y1 = first_band.top,
+        x2 = cursor_x,
+        y2 = last_band.bottom,
+        w = 2,
+        color = colors.cursor
+      })
+      table.insert(prims, {
+        kind = "circle",
+        cx = cursor_x,
+        cy = last_band.bottom - 6,
+        r = 4,
+        w = 0,
+        color = colors.cursor
+      })
+    end
     return prims
   end
   layout.draw_scale_flat = function(self, prims, scale, top, bottom, rotation, side, has_both)
@@ -848,7 +858,7 @@ new_layout = function(opts)
         return 0.3
       end
     end)())))
-    local max_tick_len = max(6, min(18, budget - font_size - 4))
+    local max_tick_len = max(6, min(budget * 0.4, 64, budget - font_size - 4))
     local ticks = scale:generate_ticks(layout.effective_min_tick_angle)
     local repeats = ceil(layout.width / layout.band_width) + 2
     local instances = { }
@@ -919,7 +929,9 @@ new_layout = function(opts)
     table.sort(instances, function(a, b)
       return a.x < b.x
     end)
-    local last_label_right = -1e30
+    local letter_width = #scale.label * font_size * 0.6
+    local last_label_right = 24 + letter_width + 4
+    local label_half = font_size * 0.5
     for _index_0 = 1, #instances do
       local _continue_0 = false
       repeat
@@ -954,10 +966,16 @@ new_layout = function(opts)
           _continue_0 = true
           break
         end
+        local label_y = baseline + tick_dir * (inst.tick_len + label_half + 3)
+        if tick_dir > 0 then
+          label_y = min(bottom - label_half, label_y)
+        else
+          label_y = max(top + label_half, label_y)
+        end
         table.insert(prims, {
           kind = "text",
           x = inst.x,
-          y = baseline + tick_dir * (inst.tick_len + 2),
+          y = label_y,
           text = label,
           size = font_size,
           angle = 0,
@@ -970,10 +988,16 @@ new_layout = function(opts)
         break
       end
     end
+    local letter_y = baseline + tick_dir * (max_tick_len + font_size)
+    if tick_dir > 0 then
+      letter_y = min(bottom - font_size / 2, letter_y)
+    else
+      letter_y = max(top + font_size / 2, letter_y)
+    end
     return table.insert(prims, {
       kind = "text",
       x = 24,
-      y = baseline + tick_dir * 2,
+      y = letter_y,
       text = scale.label,
       size = font_size,
       angle = 0,
