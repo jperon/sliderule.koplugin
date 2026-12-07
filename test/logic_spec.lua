@@ -572,14 +572,16 @@ do
   check("geometry flat: cursor stays inside the bands",
     cursor_line ~= nil and close(cursor_line.y1, b1.top) and close(cursor_line.y2, b2.bottom))
 
-  -- Numerals must sit past the tick ends, never on the graduations.
+  -- Numerals must sit past the tick ends, never on the graduations. Outer
+  -- scales start on the bottom edge and point up, inner scales on the top
+  -- edge and point down.
   local function max_ticks(band)
     local outer, inner = 0, 0
     for _, p in ipairs(flat_prims) do
       if p.kind == "line" and p.x1 == p.x2 and math.abs(p.y2 - p.y1) <= 100 then
         local len = math.abs(p.y2 - p.y1)
-        if close(p.y1, band.top) then outer = math.max(outer, len) end
-        if close(p.y1, band.bottom) then inner = math.max(inner, len) end
+        if close(p.y1, band.bottom) then outer = math.max(outer, len) end
+        if close(p.y1, band.top) then inner = math.max(inner, len) end
       end
     end
     return outer, inner
@@ -589,8 +591,8 @@ do
     local outer, inner = max_ticks(band)
     for _, p in ipairs(flat_prims) do
       if p.kind == "text" and p.y > band.top and p.y < band.bottom then
-        local clear_outer = outer == 0 or p.y >= band.top + outer
-        local clear_inner = inner == 0 or p.y <= band.bottom - inner
+        local clear_outer = outer == 0 or p.y <= band.bottom - outer
+        local clear_inner = inner == 0 or p.y >= band.top + inner
         local ok
         if outer > 0 and inner > 0 then
           ok = clear_outer or clear_inner
@@ -609,6 +611,34 @@ do
     end
   end
   check("geometry flat: labels stay clear of the ticks", labels_clear, label_detail)
+
+  -- With the default rings (D on the outer side of band 1, C on the inner
+  -- side of band 2), both scales start on the shared frontier between the
+  -- bands: D's graduations point up into band 1, C's down into band 2, so
+  -- they touch back to back like a real rule.
+  local frontier = geometry.new_layout({
+    width = 400, height = 400, mode = "flat", rings = models.new_model().rings,
+  })
+  local f1 = frontier:band_y_range(1)
+  local f2 = frontier:band_y_range(2)
+  local frontier_y = f1.bottom
+  local d_up, c_down, d_count, c_count = true, true, 0, 0
+  for _, p in ipairs(frontier:primitives()) do
+    if p.kind == "line" and p.x1 == p.x2 and p.color ~= geometry.colors.cursor
+      and close(p.y1, frontier_y) then
+      if p.y2 < p.y1 then
+        d_count = d_count + 1
+        d_up = d_up and p.y2 >= f1.top - 0.5
+      elseif p.y2 > p.y1 then
+        c_count = c_count + 1
+        c_down = c_down and p.y2 <= f2.bottom + 0.5
+      end
+    end
+  end
+  check("geometry flat: D and C partagent la frontière, D vers le haut, C vers le bas",
+    d_count > 0 and c_count > 0 and d_up and c_down and close(f1.bottom, f2.top),
+    ("D %d vers le haut %s, C %d vers le bas %s, frontière %s/%s"):format(
+      d_count, tostring(d_up), c_count, tostring(c_down), f1.bottom, f2.top))
 end
 
 if failures > 0 then

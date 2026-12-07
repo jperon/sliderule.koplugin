@@ -507,8 +507,14 @@ new_layout = (opts = {}) ->
   layout.draw_scale_flat = (prims, scale, top, bottom, rotation, side, has_both, light) =>
     return if layout.band_width <= 0
     is_outer = side == "outer"
-    baseline = if is_outer then top else bottom
-    tick_dir = if is_outer then 1 else -1
+    -- Bands stack inside-out: band i (ring i) is above band i+1, and the
+    -- outer edge of ring i is the bottom of band i, shared with the inner
+    -- edge of ring i+1 at the top of band i+1. So an outer scale sits on the
+    -- bottom edge and points up into its band, an inner scale on the top
+    -- edge and points down: adjacent scales meet back to back on the
+    -- frontier between their bands, as they face each other in circular mode.
+    baseline = if is_outer then bottom else top
+    tick_dir = if is_outer then -1 else 1
     band_height = bottom - top
     budget = if has_both then band_height / 2 else band_height
     font_size = max 9, min(20, budget * (if has_both then 0.5 else 0.3))

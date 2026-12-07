@@ -879,15 +879,15 @@ new_layout = function(opts)
     local is_outer = side == "outer"
     local baseline
     if is_outer then
-      baseline = top
-    else
       baseline = bottom
+    else
+      baseline = top
     end
     local tick_dir
     if is_outer then
-      tick_dir = 1
-    else
       tick_dir = -1
+    else
+      tick_dir = 1
     end
     local band_height = bottom - top
     local budget
