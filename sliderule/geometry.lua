@@ -5,6 +5,7 @@ do
 end
 local format_tick_label
 format_tick_label = require("sliderule.scales").format_tick_label
+local TICK_WIDTH_SCALE = 1.6
 local colors = {
   paper = 1,
   disc = 0.97,
@@ -716,7 +717,7 @@ new_layout = function(opts)
           y1 = cy + r1 * sin(rad),
           x2 = cx + r2 * cos(rad),
           y2 = cy + r2 * sin(rad),
-          w = line_width,
+          w = line_width * TICK_WIDTH_SCALE,
           color = tick_color
         })
         if show_label then
@@ -962,7 +963,7 @@ new_layout = function(opts)
           y1 = baseline,
           x2 = inst.x,
           y2 = baseline + tick_dir * inst.tick_len,
-          w = inst.line_width,
+          w = inst.line_width * TICK_WIDTH_SCALE,
           color = tick_color
         })
         if not (inst.show_label) then

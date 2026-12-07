@@ -482,7 +482,10 @@ do
       longest[key] = math.max(longest[key] or 0, len)
     end
   end
-  local major, medium, minor = longest["2.5"] or 0, longest["1.2"] or 0, longest["0.8"] or 0
+  -- Tick stroke widths are the level widths times TICK_WIDTH_SCALE (1.6,
+  -- declared in geometry.moon); multiply here the same way to key the groups.
+  local major, medium, minor = longest[tostring(2.5 * 1.6)] or 0,
+    longest[tostring(1.2 * 1.6)] or 0, longest[tostring(0.8 * 1.6)] or 0
   check("geometry: circular ticks scale with the ring",
     major > medium and medium > minor and minor >= 8 - 1e-6,
     ("major %s medium %s minor %s"):format(major, medium, minor))

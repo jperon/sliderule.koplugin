@@ -14,6 +14,10 @@
 import abs, atan2, ceil, cos, floor, max, min, pi, sin, sqrt from math
 import format_tick_label from require "sliderule.scales"
 
+-- Graduation strokes are drawn this much thicker than their nominal line
+-- width; the nominal width still keys the color level and the label offset.
+TICK_WIDTH_SCALE = 1.6
+
 -- Symbolic grayscale levels for e-ink (0 = black, 1 = white). A renderer is
 -- free to map them to its own palette; nothing here assumes color.
 colors = {
@@ -429,7 +433,7 @@ new_layout = (opts = {}) ->
         y1: cy + r1 * sin(rad)
         x2: cx + r2 * cos(rad)
         y2: cy + r2 * sin(rad)
-        w: line_width
+        w: line_width * TICK_WIDTH_SCALE
         color: tick_color
       }
       if show_label
@@ -567,7 +571,7 @@ new_layout = (opts = {}) ->
         y1: baseline
         x2: inst.x
         y2: baseline + tick_dir * inst.tick_len
-        w: inst.line_width
+        w: inst.line_width * TICK_WIDTH_SCALE
         color: tick_color
       }
       continue unless inst.show_label
