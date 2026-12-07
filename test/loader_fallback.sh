@@ -54,12 +54,15 @@ Dummy = setmetatable({}, {
   __call = function() return Dummy end,
 })
 for _, name in ipairs({
-  "ffi/blitbuffer", "ui/widget/container/centercontainer", "device",
-  "dispatcher", "ui/event", "ui/font", "ui/widget/container/framecontainer",
-  "ui/geometry", "ui/gesturerange", "ui/widget/horizontalgroup",
-  "ui/widget/horizontalspan", "ui/widget/container/inputcontainer",
-  "ui/widget/textwidget", "ui/uimanager", "ui/widget/verticalgroup",
-  "gettext", "ui/widget/container/widgetcontainer",
+  "ffi/blitbuffer", "ui/widget/container/centercontainer", "datastorage",
+  "device", "dispatcher", "ui/event", "ui/font",
+  "ui/widget/container/framecontainer", "ui/geometry", "ui/gesturerange",
+  "ui/widget/horizontalgroup", "ui/widget/horizontalspan",
+  "ui/widget/container/inputcontainer", "luasettings",
+  "ui/widget/multiinputdialog", "ui/rendertext", "ui/widget/textwidget",
+  "ui/uimanager", "ui/widget/verticalgroup", "gettext",
+  "ui/widget/buttondialog", "ui/widget/infomessage",
+  "ui/widget/container/widgetcontainer",
 }) do
   package.preload[name] = function() return Dummy end
 end

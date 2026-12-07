@@ -1,9 +1,31 @@
 # Slide rule (sliderule.koplugin)
 
-Règle à calcul circulaire pour KOReader, portée de l'application web
-`sliderule` (CoffeeScript). Cette étape pose le squelette du plugin et la
-**logique pure** (aucune dépendance KOReader dans `sliderule/`) ; l'interface
-KOReader viendra dans une tâche ultérieure.
+Règle à calcul circulaire (ou plate) pour KOReader, portée de l'application
+web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en plein
+écran ; elle est aussi disponible via l'action `sliderule_open` du Dispatcher.
+
+## Utilisation
+
+- **Glisser** sur un anneau rotatif tourne cet anneau ; glisser dans le vide
+  central tourne toute la règle ; glisser sur le reste déplace le curseur.
+  Le tap place le curseur à l'angle touché.
+- **Menu** (coin supérieur gauche) : réinitialiser, passer du mode circulaire
+  au mode plat et inversement, afficher/masquer une échelle, ajouter ou
+  supprimer une échelle personnalisée.
+- **Close** (coin supérieur droit) ferme la règle ; la touche Retour aussi.
+- Les valeurs lues sous le curseur sont affichées dans un panneau en bas.
+
+Une échelle perso se définit par un label, une formule Lua en `x` (seul
+`math` est accessible, par exemple `math.log10(x) / 2`), un minimum, un
+maximum et un nombre de décades optionnel (vide : décades déduites de la
+plage). Une formule invalide est signalée par un message, jamais par un
+plantage. L'échelle ajoutée est placée sur la première tranche d'anneau libre
+pour être visible tout de suite.
+
+L'état (anneaux, rotations, curseur, échelles perso, visibilité, mode plat)
+est persisté dans `settings/sliderule.lua` du répertoire de données KOReader,
+rechargé à l'ouverture et sauvegardé à la fermeture comme après chaque
+changement de menu.
 
 ## Installation
 
@@ -13,11 +35,13 @@ Copier tout ce répertoire dans `koreader/plugins/sliderule.koplugin/` :
 koreader/plugins/sliderule.koplugin/
 ├── _meta.lua
 ├── main.lua                  # chargeur à empreintes, écrit à la main
-├── sliderule_main.lua / .moon / .lua.sha256
+├── sliderule_main.lua / .moon / .lua.sha256   # interface KOReader
 ├── sliderule/
-│   ├── scales.lua / .moon / .lua.sha256
-│   ├── model.lua / .moon / .lua.sha256
-│   └── geometry.lua / .moon / .lua.sha256
+│   ├── scales.lua / .moon / .lua.sha256       # logique pure
+│   ├── model.lua / .moon / .lua.sha256        # logique pure
+│   ├── geometry.lua / .moon / .lua.sha256     # logique pure
+│   ├── raster.lua / .moon / .lua.sha256       # logique pure
+│   └── koreader_painter.lua / .moon / .lua.sha256
 ├── moonscript.lua
 └── moonscript/               # compilateur embarqué (repli)
 ```
@@ -50,7 +74,11 @@ tools/refresh-lua.sh        # tous les modules + sidecars
 `moonc -p` et son `.lua.sha256` (64 hexadécimaux, sans saut de ligne). Les
 `.lua` et sidecars régénérés se committent avec le `.moon`.
 
-## Modules purs
+## Architecture
+
+La logique est séparée du rendu : les quatre modules de `sliderule/` qui
+suivent ne dépendent **pas** de KOReader et peuvent tourner sous un simple
+`luajit` (c'est ce que teste `test/logic_spec.lua`).
 
 Les anneaux sont numérotés **de l'intérieur vers l'extérieur** (`rings[1]` =
 anneau le plus interne), conformément au modèle conceptuel de la référence
@@ -147,23 +175,49 @@ Le mode plat reprend la disposition de `FlatRuler` (bandes horizontales,
 marges de 4,5 %, seuil de lisibilité de 3 px par graduation) : une rotation
 d'anneau y devient un décalage horizontal, 360° = une largeur de bande.
 
+### `sliderule.raster`
+
+Rasterisation d'un segment épais en rectangles entiers, pure elle aussi :
+
+```
+raster_segment(x1, y1, x2, y2, w) -> {{x, y, w, h}, ...}
+```
+
+Les pixels de Bresenham (extrémités comprises) sont couverts par des carrés
+`w × w` fusionnés en runs le long de l'axe dominant : un segment horizontal ou
+vertical donne un seul rectangle, une diagonale un rectangle par pas. Un
+moteur qui ne sait peindre que des rectangles alignés sur les axes peut donc
+tracer toutes les graduations. Les coordonnées et l'épaisseur sont arrondies à
+l'entier, l'épaisseur est au minimum 1.
+
+### Couche KOReader
+
+- `sliderule.koreader_painter` : `paint(bb, primitives)` dessine les
+  primitives sur un Blitbuffer (`paintRect`, `paintCircle`, `RenderText`) ;
+  `to_color(g)` convertit un gris symbolique `g ∈ [0, 1]` en
+  `Blitbuffer.Color8(floor(g * 255))`. Le texte est centré, jamais tourné :
+  l'angle d'une primitive texte est accepté puis ignoré (limite assumée).
+- `sliderule_main` : entrée de menu, widget plein écran (`InputContainer`),
+  gestes pan/hold_pan et leurs relâchements, boutons de coin, `ButtonDialog`
+  pour le menu, `MultiInputDialog` pour les échelles perso, `InfoMessage` pour
+  les erreurs, et persistance `LuaSettings`. Aucun calcul d'échelle ni de
+  géométrie n'y est fait : c'est uniquement du câblage.
+
 ## Tests
 
 ```
 test/run.sh                     # toute la suite, sous nice -n 19
-luajit test/logic_spec.lua       # logique pure (scales, model, geometry)
+luajit test/logic_spec.lua       # logique pure (scales, model, geometry, raster)
 luajit test/cache_spec.lua       # sidecars et .lua à jour (moonc requis)
 test/loader_fallback.sh         # repli du chargeur dans /tmp, luajit de l'émulateur
 ```
 
 ## Limites de ce port
 
-- L'interface KOReader (widget, menu, gestes, persistance) n'est pas faite :
-  `sliderule_main.moon` n'est qu'un point d'entrée provisoire.
-- Les primitives reproduisent la géométrie des graduations, mais le texte est
-  toujours centré : la référence ancre certains numéros circulaires à gauche.
-  En mode plat, la largeur de texte est approximée (pas de canvas pour la
-  mesurer) pour filtrer les étiquettes qui se chevauchent.
+- Le texte des primitives est toujours centré et jamais tourné : la référence
+  incline les numéros circulaires. En mode plat, la largeur de texte est
+  approximée (pas de canvas pour la mesurer) pour filtrer les étiquettes qui
+  se chevauchent.
 - Les teintes de fond et d'anneau rotatif sont exprimées avec les primitives
   disponibles (disque plein `w=0`, cercle tracé épais couvrant l'anneau) ; il
   n'y a pas de primitive de remplissage d'anneau dédiée.
@@ -171,3 +225,5 @@ test/loader_fallback.sh         # repli du chargeur dans /tmp, luajit de l'émul
   (persistance), mais la géométrie émet des gris symboliques e-ink.
 - Les formules personnalisées sont des expressions **Lua** (`math.*`), pas
   JavaScript (`Math.*`) ; import/export conserve le texte tel quel.
+- L'interface ne permet pas de réordonner les échelles entre anneaux : une
+  échelle perso ajoutée prend la première tranche libre.
