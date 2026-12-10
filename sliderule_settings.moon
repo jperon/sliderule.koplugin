@@ -98,6 +98,38 @@ ring_scale_items = (ctx, on_change, ring_index, side) ->
     }
   items
 
+-- Group menu labels, kept as static msgids for translation.
+GROUP_LABELS = { A: "Group A", B: "Group B", C: "Group C", D: "Group D" }
+
+-- Sub-menu of one ring's group: "None" detaches it, A..D attaches it.
+-- Members of a group share a single rotatable flag.
+group_items = (ctx, on_change, ring_index) ->
+  items = {}
+  current = ->
+    ring = ctx.get_model!.rings[ring_index]
+    ring and ring.group or nil
+  table.insert items, {
+    text: _("None")
+    checked_func: -> current() == nil
+    callback: ->
+      model = ctx.get_model!
+      model\set_ring_group ring_index, nil
+      ctx.save!
+      on_change "layout" if on_change
+  }
+  for name in *{ "A", "B", "C", "D" }
+    group_name = name
+    table.insert items, {
+      text: _(GROUP_LABELS[group_name])
+      checked_func: -> current() == group_name
+      callback: ->
+        model = ctx.get_model!
+        model\set_ring_group ring_index, group_name
+        ctx.save!
+        on_change "layout" if on_change
+    }
+  items
+
 -- Sub-menu of one ring: its two scale slots, its rotatable flag and its
 -- removal. The scale lists are rebuilt each time the sub-menu opens, so a
 -- just-added custom scale shows up without closing the menu.
@@ -125,6 +157,10 @@ ring_edit_items = (ctx, on_change, ring_index) ->
         on_change "layout" if on_change
     }
     {
+      text: _("Group")
+      sub_item_table_func: -> group_items ctx, on_change, ring_index
+    }
+    {
       text: _("Remove ring")
       callback: ->
         model = ctx.get_model!
@@ -145,8 +181,12 @@ ring_entry = (ctx, on_change, index) ->
       inner = ring.inner and ring.inner.label or "–"
       outer = ring.outer and ring.outer.label or "–"
       state = ring.rotatable and _("movable") or _("fixed")
-      title = _("Ring %d: %s / %s (%s)")
-      title\format index, inner, outer, state
+      if ring.group
+        title = _("Ring %d: %s / %s (%s, %s)")
+        title\format index, inner, outer, state, ring.group
+      else
+        title = _("Ring %d: %s / %s (%s)")
+        title\format index, inner, outer, state
     sub_item_table_func: -> ring_edit_items ctx, on_change, index
   }
 

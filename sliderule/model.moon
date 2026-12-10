@@ -17,6 +17,15 @@ DEFAULT_RING_SPECS = {
 normalize_angle = (angle) ->
   ((angle % 360) + 360) % 360
 
+-- Ring groups: rings sharing a non-nil group letter rotate together (the
+-- reference app's `group` field, null or 'A'..'D').
+GROUP_NAMES = { "A", "B", "C", "D" }
+
+valid_group = (group) ->
+  for name in *GROUP_NAMES
+    return name if group == name
+  nil
+
 builtin_label = (label) ->
   for s in *builtin_scales
     return true if s.label == label
@@ -51,6 +60,7 @@ new_model = (opts = {}) ->
       outer: spec.outer and model\scale_by_label spec.outer
       rotatable: spec.rotatable and true or false
       rotation: spec.rotation or 0
+      group: valid_group spec.group
     }
 
   model.reset = =>
@@ -96,7 +106,31 @@ new_model = (opts = {}) ->
   model.set_ring_rotatable = (index, rotatable) =>
     ring = model.rings[index]
     return false unless ring
-    ring.rotatable = rotatable and true or false
+    value = rotatable and true or false
+    ring.rotatable = value
+    -- A group is fixed or movable as a whole: the flag applies to every
+    -- member (the reference app links rings by group).
+    if ring.group
+      for other in *model.rings
+        other.rotatable = value if other.group == ring.group
+    true
+
+  -- nil or "" detaches the ring; "A".."D" attaches it (any other value is
+  -- refused). Joining a group that already has a ring adopts that group's
+  -- rotatable flag, so all members keep a single shared value.
+  model.set_ring_group = (index, group) =>
+    ring = model.rings[index]
+    return false unless ring
+    if group == nil or group == ""
+      ring.group = nil
+      return true
+    name = valid_group group
+    return false unless name
+    for i, other in ipairs model.rings
+      if i ~= index and other.group == name
+        ring.rotatable = other.rotatable
+        break
+    ring.group = name
     true
 
   -- Equivalent of the reference readAtCursor: the cursor angle in each
@@ -124,6 +158,7 @@ new_model = (opts = {}) ->
         outer: ring.outer and ring.outer.label
         rotatable: ring.rotatable and true or false
         rotation: ring.rotation or 0
+        group: ring.group
       }
     custom = {}
     for s in *model.custom_scales

@@ -23,6 +23,21 @@ local normalize_angle
 normalize_angle = function(angle)
   return ((angle % 360) + 360) % 360
 end
+local linked_indices
+linked_indices = function(rings, index)
+  local indices = {
+    index
+  }
+  local group = rings[index] and rings[index].group
+  if group then
+    for i, ring in ipairs(rings) do
+      if i ~= index and ring.group == group then
+        table.insert(indices, i)
+      end
+    end
+  end
+  return indices
+end
 local radians
 radians = function(deg)
   return deg * pi / 180
@@ -215,11 +230,18 @@ new_layout = function(opts)
       end
       if radius >= inner_r and radius <= outer_r and ring.rotatable then
         local start_rotation = ring.rotation or 0
+        local start_rotations = { }
+        local _list_0 = linked_indices(layout.rings, i)
+        for _index_0 = 1, #_list_0 do
+          local j = _list_0[_index_0]
+          start_rotations[j] = layout.rings[j].rotation or 0
+        end
         layout.dragging = {
           type = "ring",
           index = i,
           start_angle = angle,
-          start_rotation = start_rotation
+          start_rotation = start_rotation,
+          start_rotations = start_rotations
         }
         return {
           type = "ring",
@@ -262,11 +284,18 @@ new_layout = function(opts)
         local ring = layout.rings[i]
         if ring.rotatable then
           local start_rotation = ring.rotation or 0
+          local start_rotations = { }
+          local _list_0 = linked_indices(layout.rings, i)
+          for _index_0 = 1, #_list_0 do
+            local j = _list_0[_index_0]
+            start_rotations[j] = layout.rings[j].rotation or 0
+          end
           layout.dragging = {
             type = "ring",
             index = i,
             start_x = x,
-            start_rotation = start_rotation
+            start_rotation = start_rotation,
+            start_rotations = start_rotations
           }
           return {
             type = "ring",
@@ -326,8 +355,10 @@ new_layout = function(opts)
       speed = 1
     end
     if drag.type == "ring" then
+      for index, start in pairs(drag.start_rotations) do
+        layout.rings[index].rotation = normalize_angle(start + delta * speed)
+      end
       local ring = layout.rings[drag.index]
-      ring.rotation = normalize_angle(drag.start_rotation + delta * speed)
       return {
         type = "ring",
         index = drag.index,
@@ -368,8 +399,10 @@ new_layout = function(opts)
         angle = layout.cursor_angle
       }
     elseif drag.type == "ring" then
+      for index, start in pairs(drag.start_rotations) do
+        layout.rings[index].rotation = normalize_angle(start + deg_delta)
+      end
       local ring = layout.rings[drag.index]
-      ring.rotation = normalize_angle(drag.start_rotation + deg_delta)
       return {
         type = "ring",
         index = drag.index,

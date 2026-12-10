@@ -244,6 +244,56 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- model: ring groups (linked rings)
+-- ---------------------------------------------------------------------------
+do
+  local m = models.new_model()
+  local index = m:add_ring()
+  check("groups: rings start ungrouped", m.rings[index].group == nil)
+
+  check("groups: ring joins a group",
+    m:set_ring_group(index, "A") == true and m.rings[index].group == "A")
+  check("groups: invalid group is refused",
+    m:set_ring_group(index, "E") == false and m.rings[index].group == "A")
+  check("groups: bad index is refused", m:set_ring_group(9, "A") == false)
+  check("groups: empty string detaches",
+    m:set_ring_group(index, "") == true and m.rings[index].group == nil)
+  check("groups: nil detaches",
+    m:set_ring_group(index, nil) == true and m.rings[index].group == nil)
+
+  -- A ring joining an existing group adopts that group's rotatable flag.
+  m:set_ring_group(3, "B")
+  m:set_ring_rotatable(3, true)
+  local fourth = m:add_ring()
+  check("groups: new ring is fixed", m.rings[fourth].rotatable == false)
+  check("groups: joining adopts the group rotatable",
+    m:set_ring_group(fourth, "B") == true and m.rings[fourth].rotatable == true)
+
+  -- set_ring_rotatable applies to every member of the group.
+  m:set_ring_rotatable(fourth, false)
+  check("groups: rotatable is propagated to the whole group",
+    m.rings[3].rotatable == false and m.rings[4].rotatable == false)
+  check("groups: non-members keep their own flag", m.rings[2].rotatable == true)
+  m:set_ring_rotatable(3, true)
+  check("groups: a change from any member reaches the group",
+    m.rings[3].rotatable == true and m.rings[4].rotatable == true)
+
+  -- serialize/restore keeps the group, and unknown stored groups are dropped.
+  m:set_ring_group(1, "D")
+  local data = m:serialize()
+  check("groups: serialize keeps the group",
+    data.rings[1].group == "D" and data.rings[3].group == "B" and data.rings[2].group == nil)
+  local m2 = models.new_model():restore(data)
+  check("groups: restore keeps groups",
+    m2.rings[1].group == "D" and m2.rings[3].group == "B" and m2.rings[2].group == nil)
+  check("groups: restore keeps the shared rotatable",
+    m2.rings[3].rotatable == true and m2.rings[4].rotatable == true)
+  data.rings[1].group = "Z"
+  local m3 = models.new_model():restore(data)
+  check("groups: restore drops an unknown group", m3.rings[1].group == nil)
+end
+
+-- ---------------------------------------------------------------------------
 -- raster
 -- ---------------------------------------------------------------------------
 do
@@ -380,6 +430,33 @@ do
   check("geometry: move rotates the ring", ev2 ~= nil and ev2.type == "ring" and ev2.rotation > 0, ev2 and ev2.rotation)
   layout:up()
   check("geometry: up clears the drag", layout.dragging == nil)
+
+  -- Linked rings: members of one group rotate by the same delta.
+  local gm = models.new_model()
+  local third = gm:add_ring()
+  gm:set_ring_group(2, "A")
+  gm:set_ring_group(third, "A")
+  gm:set_ring_rotatable(2, true)
+  gm.rings[third].rotation = 30
+  local gl = geometry.new_layout({ width = 400, height = 400, rings = gm.rings })
+  local gr2 = gl:ring_radii(2)
+  local gmid2 = (gr2.inner + gr2.outer) / 2
+  local gev = gl:down(200, 200 - gmid2)
+  check("geometry: group drag starts on the grabbed ring",
+    gev ~= nil and gev.type == "ring" and gev.index == 2)
+  check("geometry: group drag records every member start",
+    gl.dragging ~= nil and gl.dragging.start_rotations[2] == 0
+    and gl.dragging.start_rotations[third] == 30,
+    gl.dragging and ("%s/%s"):format(tostring(gl.dragging.start_rotations[2]),
+      tostring(gl.dragging.start_rotations[third])))
+  local gev2 = gl:move(300, 200) -- delta = 90 degrees
+  check("geometry: group members rotate by the same delta",
+    close(gm.rings[2].rotation, 90) and close(gm.rings[third].rotation, 120),
+    ("%s/%s"):format(gm.rings[2].rotation, gm.rings[third].rotation))
+  check("geometry: ring outside the group does not move", close(gm.rings[1].rotation, 0))
+  check("geometry: group drag returns the grabbed ring",
+    gev2 ~= nil and gev2.type == "ring" and gev2.index == 2 and close(gev2.rotation, 90))
+  gl:up()
 
   -- a fixed ring is not draggable: only the empty hub rotates every ring
   local mid1 = (r1.inner + r1.outer) / 2
@@ -623,6 +700,32 @@ do
   local fev2 = flat:move(150, (b2.top + b2.bottom) / 2)
   check("geometry flat: move rotates the band", fev2 ~= nil and fev2.rotation > 0)
   flat:up()
+
+  -- Linked bands: same group deltas in flat mode.
+  local gfm = models.new_model()
+  local fthird = gfm:add_ring()
+  gfm:set_ring_group(2, "A")
+  gfm:set_ring_group(fthird, "A")
+  gfm:set_ring_rotatable(2, true)
+  gfm.rings[fthird].rotation = 45
+  local gfl = geometry.new_layout({ width = 400, height = 400, mode = "flat", rings = gfm.rings })
+  local fb2 = gfl:band_y_range(2)
+  local fby = (fb2.top + fb2.bottom) / 2
+  local fdown = gfl:down(100, fby)
+  check("geometry flat: group drag starts on the grabbed band",
+    fdown ~= nil and fdown.type == "ring" and fdown.index == 2)
+  check("geometry flat: group drag records every member start",
+    gfl.dragging ~= nil and gfl.dragging.start_rotations[2] == 0
+    and gfl.dragging.start_rotations[fthird] == 45)
+  local fmove = gfl:move(100 + gfl.band_width / 4, fby) -- delta = 90 degrees
+  check("geometry flat: group members rotate by the same delta",
+    close(gfm.rings[2].rotation, 90) and close(gfm.rings[fthird].rotation, 135),
+    ("%s/%s"):format(gfm.rings[2].rotation, gfm.rings[fthird].rotation))
+  check("geometry flat: ring outside the group does not move", close(gfm.rings[1].rotation, 0))
+  check("geometry flat: group drag returns the grabbed band",
+    fmove ~= nil and fmove.type == "ring" and fmove.index == 2 and close(fmove.rotation, 90))
+  gfl:up()
+
   local flat_prims = flat:primitives()
   check("geometry flat: primitives produced", #flat_prims > 0)
 

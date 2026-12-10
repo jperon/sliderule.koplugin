@@ -37,6 +37,16 @@ colors = {
 normalize_angle = (angle) ->
   ((angle % 360) + 360) % 360
 
+-- Indices that move with ring `index`: itself plus every ring sharing its
+-- non-nil group (a ring without a group moves alone).
+linked_indices = (rings, index) ->
+  indices = { index }
+  group = rings[index] and rings[index].group
+  if group
+    for i, ring in ipairs rings
+      table.insert indices, i if i ~= index and ring.group == group
+  indices
+
 radians = (deg) -> deg * pi / 180
 
 default_is_visible = (scale) ->
@@ -188,7 +198,16 @@ new_layout = (opts = {}) ->
       { outer: outer_r, inner: inner_r } = layout\ring_radii i
       if radius >= inner_r and radius <= outer_r and ring.rotatable
         start_rotation = ring.rotation or 0
-        layout.dragging = { type: "ring", index: i, start_angle: angle, start_rotation: start_rotation }
+        start_rotations = {}
+        for j in *linked_indices layout.rings, i
+          start_rotations[j] = layout.rings[j].rotation or 0
+        layout.dragging = {
+          type: "ring"
+          index: i
+          start_angle: angle
+          start_rotation: start_rotation
+          start_rotations: start_rotations
+        }
         return { type: "ring", index: i, rotation: start_rotation }
     if #layout.rings > 0 and radius < layout\ring_radii(1).inner
       start_rotation = layout.global_rotation
@@ -205,7 +224,16 @@ new_layout = (opts = {}) ->
         ring = layout.rings[i]
         if ring.rotatable
           start_rotation = ring.rotation or 0
-          layout.dragging = { type: "ring", index: i, start_x: x, start_rotation: start_rotation }
+          start_rotations = {}
+          for j in *linked_indices layout.rings, i
+            start_rotations[j] = layout.rings[j].rotation or 0
+          layout.dragging = {
+            type: "ring"
+            index: i
+            start_x: x
+            start_rotation: start_rotation
+            start_rotations: start_rotations
+          }
           return { type: "ring", index: i, rotation: start_rotation }
         start_rotation = layout.global_rotation
         layout.dragging = { type: "global", start_x: x, start_rotation: start_rotation }
@@ -232,8 +260,9 @@ new_layout = (opts = {}) ->
       delta += 360
     speed = if layout.precise then 0.1 else 1
     if drag.type == "ring"
+      for index, start in pairs drag.start_rotations
+        layout.rings[index].rotation = normalize_angle start + delta * speed
       ring = layout.rings[drag.index]
-      ring.rotation = normalize_angle drag.start_rotation + delta * speed
       { type: "ring", index: drag.index, rotation: ring.rotation }
     elseif drag.type == "global"
       layout.global_rotation = normalize_angle drag.start_rotation + delta * speed
@@ -250,8 +279,9 @@ new_layout = (opts = {}) ->
       layout.cursor_angle = normalize_angle drag.start_rotation + deg_delta
       { type: "cursor", angle: layout.cursor_angle }
     elseif drag.type == "ring"
+      for index, start in pairs drag.start_rotations
+        layout.rings[index].rotation = normalize_angle start + deg_delta
       ring = layout.rings[drag.index]
-      ring.rotation = normalize_angle drag.start_rotation + deg_delta
       { type: "ring", index: drag.index, rotation: ring.rotation }
     else
       layout.global_rotation = normalize_angle drag.start_rotation + deg_delta

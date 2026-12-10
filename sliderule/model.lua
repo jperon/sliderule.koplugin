@@ -21,6 +21,22 @@ local normalize_angle
 normalize_angle = function(angle)
   return ((angle % 360) + 360) % 360
 end
+local GROUP_NAMES = {
+  "A",
+  "B",
+  "C",
+  "D"
+}
+local valid_group
+valid_group = function(group)
+  for _index_0 = 1, #GROUP_NAMES do
+    local name = GROUP_NAMES[_index_0]
+    if group == name then
+      return name
+    end
+  end
+  return nil
+end
 local builtin_label
 builtin_label = function(label)
   for _index_0 = 1, #builtin_scales do
@@ -72,7 +88,8 @@ new_model = function(opts)
       inner = spec.inner and model:scale_by_label(spec.inner),
       outer = spec.outer and model:scale_by_label(spec.outer),
       rotatable = spec.rotatable and true or false,
-      rotation = spec.rotation or 0
+      rotation = spec.rotation or 0,
+      group = valid_group(spec.group)
     }
   end
   model.reset = function(self)
@@ -125,7 +142,39 @@ new_model = function(opts)
     if not (ring) then
       return false
     end
-    ring.rotatable = rotatable and true or false
+    local value = rotatable and true or false
+    ring.rotatable = value
+    if ring.group then
+      local _list_0 = model.rings
+      for _index_0 = 1, #_list_0 do
+        local other = _list_0[_index_0]
+        if other.group == ring.group then
+          other.rotatable = value
+        end
+      end
+    end
+    return true
+  end
+  model.set_ring_group = function(self, index, group)
+    local ring = model.rings[index]
+    if not (ring) then
+      return false
+    end
+    if group == nil or group == "" then
+      ring.group = nil
+      return true
+    end
+    local name = valid_group(group)
+    if not (name) then
+      return false
+    end
+    for i, other in ipairs(model.rings) do
+      if i ~= index and other.group == name then
+        ring.rotatable = other.rotatable
+        break
+      end
+    end
+    ring.group = name
     return true
   end
   model.read_at_cursor = function(self)
@@ -177,7 +226,8 @@ new_model = function(opts)
         inner = ring.inner and ring.inner.label,
         outer = ring.outer and ring.outer.label,
         rotatable = ring.rotatable and true or false,
-        rotation = ring.rotation or 0
+        rotation = ring.rotation or 0,
+        group = ring.group
       })
     end
     local custom = { }

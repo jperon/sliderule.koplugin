@@ -144,6 +144,60 @@ ring_scale_items = function(ctx, on_change, ring_index, side)
   end
   return items
 end
+local GROUP_LABELS = {
+  A = "Group A",
+  B = "Group B",
+  C = "Group C",
+  D = "Group D"
+}
+local group_items
+group_items = function(ctx, on_change, ring_index)
+  local items = { }
+  local current
+  current = function()
+    local ring = ctx.get_model().rings[ring_index]
+    return ring and ring.group or nil
+  end
+  table.insert(items, {
+    text = _("None"),
+    checked_func = function()
+      return current() == nil
+    end,
+    callback = function()
+      local model = ctx.get_model()
+      model:set_ring_group(ring_index, nil)
+      ctx.save()
+      if on_change then
+        return on_change("layout")
+      end
+    end
+  })
+  local _list_0 = {
+    "A",
+    "B",
+    "C",
+    "D"
+  }
+  for _index_0 = 1, #_list_0 do
+    local name = _list_0[_index_0]
+    local group_name = name
+    table.insert(items, {
+      text = _(GROUP_LABELS[group_name]),
+      checked_func = function()
+        return current() == group_name
+      end,
+      callback = function()
+        local model = ctx.get_model()
+        model:set_ring_group(ring_index, group_name)
+        ctx.save()
+        if on_change then
+          return on_change("layout")
+        end
+      end
+    })
+  end
+  return items
+end
 local ring_edit_items
 ring_edit_items = function(ctx, on_change, ring_index)
   return {
@@ -179,6 +233,12 @@ ring_edit_items = function(ctx, on_change, ring_index)
       end
     },
     {
+      text = _("Group"),
+      sub_item_table_func = function()
+        return group_items(ctx, on_change, ring_index)
+      end
+    },
+    {
       text = _("Remove ring"),
       callback = function()
         local model = ctx.get_model()
@@ -202,8 +262,13 @@ ring_entry = function(ctx, on_change, index)
       local inner = ring.inner and ring.inner.label or "–"
       local outer = ring.outer and ring.outer.label or "–"
       local state = ring.rotatable and _("movable") or _("fixed")
-      local title = _("Ring %d: %s / %s (%s)")
-      return title:format(index, inner, outer, state)
+      if ring.group then
+        local title = _("Ring %d: %s / %s (%s, %s)")
+        return title:format(index, inner, outer, state, ring.group)
+      else
+        local title = _("Ring %d: %s / %s (%s)")
+        return title:format(index, inner, outer, state)
+      end
     end,
     sub_item_table_func = function()
       return ring_edit_items(ctx, on_change, index)

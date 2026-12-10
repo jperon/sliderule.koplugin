@@ -13,6 +13,9 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
   (contours, toutes les graduations, leurs chiffres et les lettres d'échelle,
   sans les remplissages larges) ; au lâcher, la règle s'arrête à la position
   du doigt et est redessinée en entier une seule fois.
+- **Groupes d'anneaux** : un anneau (ou une bande, mode plat) peut rejoindre
+  un groupe A–D depuis son menu d'édition ; tourner l'un des membres fait
+  tourner les autres du même angle, et « Mobile » s'applique au groupe entier.
 - **Menu** : un tap dans la zone de menu de KOReader (bande du haut, comme
   dans le lecteur) ouvre le menu du haut ; la touche Menu l'ouvre aussi. Son
   onglet « Slide rule » regroupe tous les réglages : réinitialiser, mode
