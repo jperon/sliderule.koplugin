@@ -104,6 +104,56 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- angle units
+-- ---------------------------------------------------------------------------
+do
+  local D = scales.scale_by_label("D")
+  local function trig(unit, label)
+    for _, s in ipairs(scales.trig_scales(unit)) do
+      if s.label == label then return s end
+    end
+  end
+  local S_deg, S_grad, S_rad = trig("deg", "S"), trig("grad", "S"), trig("rad", "S")
+  local d5 = D:value_to_angle(5)
+  -- S's lower bound is 5.7 deg, not exactly arcsin(0.1), so S(30) sits about
+  -- one degree away from D(5): same position to within a degree in each unit.
+  check("angle units: S(30 deg) aligns with D(5)", close(S_deg:value_to_angle(30), d5, 1.5))
+  check("angle units: S(100/3 gon) aligns with D(5)", close(S_grad:value_to_angle(100 / 3), d5, 1.5))
+  check("angle units: S(pi/6 rad) aligns with D(5)", close(S_rad:value_to_angle(math.pi / 6), d5, 1.5))
+
+  -- Radian labels are fractions of π. 90 is S's range endpoint, which the
+  -- log tick generator does not emit, so π/2 is checked on the formatter.
+  local labels = {}
+  for _, t in ipairs(S_rad:generate_ticks(0.5)) do
+    labels[scales.format_tick_label(t.value, S_rad, t.deg_value)] = true
+  end
+  check("angle units: S rad labels are π fractions",
+    labels["π/6"] and labels["π/4"] and
+      scales.format_tick_label(90 * math.pi / 180, S_rad, 90) == "π/2")
+
+  local no_degree_sign = true
+  for _, t in ipairs(S_deg:generate_ticks(3)) do
+    if scales.format_tick_label(t.value, S_deg):find("°", 1, true) then
+      no_degree_sign = false
+    end
+  end
+  check("angle units: trig labels carry no degree sign", no_degree_sign)
+
+  -- angle_unit survives serialize/restore, and ring slots follow the swap.
+  local m = models.new_model()
+  m:add_ring()
+  m:set_ring_scale(3, "outer", "S")
+  m:set_angle_unit("rad")
+  local data = m:serialize()
+  local m2 = models.new_model():restore(data)
+  check("angle units: serialize keeps the unit", data.angle_unit == "rad")
+  check("angle units: restore keeps the unit and the ring scale",
+    m2.angle_unit == "rad" and m2.rings[3].outer ~= nil and
+      m2.rings[3].outer.angle_unit == "rad" and
+      m2:scale_by_label("S").angle_unit == "rad")
+end
+
+-- ---------------------------------------------------------------------------
 -- model
 -- ---------------------------------------------------------------------------
 do
