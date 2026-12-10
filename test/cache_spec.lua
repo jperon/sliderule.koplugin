@@ -3,14 +3,42 @@
 -- et tmp/ doit avoir un `.lua` identique à `moonc -p` et un sidecar
 -- `.lua.sha256` contenant exactement le sha256 du `.moon` (64 hex, sans saut
 -- de ligne).
-local KOROOT = os.getenv("KOROOT") or "/home/jacques/programmes/liseuse/koreader"
+local ROOT = (debug.getinfo(1, "S").source:match("@(.*/)") or "./"):gsub("test/$", "")
+if ROOT == "" then ROOT = "./" end
+
+local function shell_quote(s)
+    return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
+local function is_dir(path)
+    return os.execute("test -d " .. shell_quote(path)) == 0
+end
+
+-- Racine du checkout KOReader dérivée de l'emplacement du script : le plugin
+-- vit dans <checkout>/custom_plugins/sliderule.koplugin, et le checkout est
+-- parfois lui-même dans un sous-dossier `koreader`. Si le script tourne
+-- depuis une copie du plugin hors du checkout (worktree imbriqué), on remonte
+-- jusqu'au premier dossier qui en est un. Surcharge : KOROOT=...
+local KOROOT = os.getenv("KOROOT")
+if not KOROOT then
+    local dir = ROOT .. "../.."
+    for _ = 1, 8 do
+        if is_dir(dir .. "/koreader/base") then
+            KOROOT = dir .. "/koreader"
+            break
+        elseif is_dir(dir .. "/base") then
+            KOROOT = dir
+            break
+        end
+        dir = dir .. "/.."
+    end
+    KOROOT = KOROOT or ROOT .. "../.."
+end
+
 package.path = (KOROOT .. "/base/?.lua;" .. KOROOT .. "/frontend/?.lua;"
     .. "./?.lua;") .. package.path
 local sha256 = require("ffi/sha2").sha256
 local MOONC = os.getenv("MOONC") or "moonc"
-
-local ROOT = (debug.getinfo(1, "S").source:match("@(.*/)") or "./"):gsub("test/$", "")
-if ROOT == "" then ROOT = "./" end
 
 local function read_file(path)
     local f = io.open(path, "rb")

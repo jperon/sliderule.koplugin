@@ -7,7 +7,13 @@
 # Aucun moonscript système n'est utilisé : package.path/cpath sont assignés.
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-EMU=${EMU:-/home/jacques/programmes/liseuse/koreader/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader}
+# Racine du checkout KOReader DÉRIVÉE de l'emplacement de ce script (portable) :
+# le script est dans <checkout>/custom_plugins/sliderule.koplugin/test/, donc
+# ../../.. = <checkout> ; parfois le checkout est lui-même dans un
+# sous-dossier `koreader`. Surcharge possible : KOROOT=...
+RACINE=$(cd "$(dirname "$0")/../../.." && pwd)
+if [ -d "$RACINE/koreader" ]; then KOROOT=${KOROOT:-$RACINE/koreader}; else KOROOT=${KOROOT:-$RACINE}; fi
+EMU=${EMU:-$KOROOT/koreader-emulator-x86_64-unknown-linux-gnu-debug/koreader}
 MARK=loader-fallback-ok
 D=$(mktemp -d /tmp/sliderule-loader-fallback-XXXXXX)
 trap 'rm -rf "$D"' EXIT INT TERM
