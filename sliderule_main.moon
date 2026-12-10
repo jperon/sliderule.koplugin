@@ -22,7 +22,7 @@ UIManager = require "ui/uimanager"
 WidgetContainer = require "ui/widget/container/widgetcontainer"
 
 import _ from require "sliderule_i18n"
-import ceil, floor, max from math
+import ceil, floor, max, min from math
 import new_model from require "sliderule.model"
 import new_layout from require "sliderule.geometry"
 import paint from require "sliderule.koreader_painter"
@@ -216,21 +216,30 @@ SlideRuleWidget = InputContainer\extend {
       probe\free!
     @readout_line_h, @readout_baseline
 
-  -- Panel layout for the values read under the cursor: one line per scale,
-  -- split into several columns when the lines would not fit.
+  -- Text of one readout entry, shared by the width measurement and the paint.
+  readout_text: (entry) => ("%s = %.4g")\format entry.scale.label, entry.value
+
+  -- Panel layout for the values read under the cursor: as many reads per
+  -- line as the width allows, and more columns when the lines would not fit.
   readout_geometry: (width, height) =>
     reads = @model\read_at_cursor!
     return nil if #reads == 0
     line_h, baseline = @readout_line_metrics!
+    face = Font\getFace "cfont", 14
     pad = 8
+    gap = 16
+    panel_w = width - 8
+    text_max_w = 0
+    for entry in *reads
+      text_w = RenderText\sizeUtf8Text(0, panel_w - 2 * pad, face, @readout_text(entry), true, false).x
+      text_max_w = max text_max_w, text_w
     -- Never let the readout eat more than 40 % of the screen.
     max_lines = max 1, floor((height * 0.4 - 2 * pad) / line_h)
-    columns = 1
-    lines = #reads
+    columns = max 1, min(#reads, floor((panel_w - 2 * pad + gap) / (text_max_w + gap)))
+    lines = ceil #reads / columns
     while lines > max_lines
       columns += 1
       lines = ceil #reads / columns
-    panel_w = width - 8
     {
       reads: reads
       line_h: line_h
@@ -256,12 +265,11 @@ SlideRuleWidget = InputContainer\extend {
     bb\paintRect 4, geom.panel_y, geom.panel_w, geom.panel_h, Blitbuffer.COLOR_WHITE
     bb\paintRect 4, geom.panel_y, geom.panel_w, 1, Blitbuffer.COLOR_BLACK
     for i, entry in ipairs geom.reads
-      column = floor (i - 1) / geom.lines
-      row = (i - 1) % geom.lines
-      text = ("%s = %.4g")\format entry.scale.label, entry.value
+      row = floor (i - 1) / geom.columns
+      column = (i - 1) % geom.columns
       x = 4 + geom.pad + column * geom.column_w
       y = geom.panel_y + geom.pad + row * geom.line_h + geom.baseline
-      RenderText\renderUtf8Text bb, x, y, face, text, true, false,
+      RenderText\renderUtf8Text bb, x, y, face, @readout_text(entry), true, false,
         Blitbuffer.COLOR_BLACK, floor geom.column_w
     true
 
