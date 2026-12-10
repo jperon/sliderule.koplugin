@@ -7,7 +7,9 @@
 -- reverse: the innermost ring carries D on its outer edge (fixed), the next
 -- one carries C on its inner edge (rotatable).
 
-import new_scale, builtin_scales, is_finite from require "sliderule.scales"
+import new_scale, builtin_scales, trig_scales, is_finite from require "sliderule.scales"
+
+ANGLE_UNITS = { "deg", "grad", "rad" }
 
 DEFAULT_RING_SPECS = {
   { inner: nil, outer: "D", rotatable: false, rotation: 0 }
@@ -26,10 +28,17 @@ valid_group = (group) ->
     return name if group == name
   nil
 
-builtin_label = (label) ->
-  for s in *builtin_scales
+-- A model carries its own built-in list: the trig scales S/T/ST are swapped
+-- when the angle unit changes, without touching the shared module list.
+builtin_label = (label, list = builtin_scales) ->
+  for s in *(list or builtin_scales)
     return true if s.label == label
   false
+
+valid_angle_unit = (unit) ->
+  for name in *ANGLE_UNITS
+    return name if unit == name
+  "deg"
 
 new_model = (opts = {}) ->
   opts = opts or {}
@@ -39,11 +48,15 @@ new_model = (opts = {}) ->
     global_rotation: 0
     custom_scales: {}
     min_tick_angle: opts.min_tick_angle or 3
+    angle_unit: "deg"
+    builtin_scales: {}
   }
+  for s in *builtin_scales
+    table.insert model.builtin_scales, s
 
   model.all_scales = =>
     list = {}
-    for s in *builtin_scales
+    for s in *model.builtin_scales
       table.insert list, s
     for s in *model.custom_scales
       table.insert list, s
@@ -62,6 +75,29 @@ new_model = (opts = {}) ->
       rotation: spec.rotation or 0
       group: valid_group spec.group
     }
+
+  -- Swap S/T/ST for the chosen angle unit. Ring slots that pointed at the
+  -- old trig scales follow by identity (their labels do not change).
+  model.set_angle_unit = (unit) =>
+    unit = valid_angle_unit unit
+    new_trig = {}
+    for s in *trig_scales unit
+      new_trig[s.label] = s
+    old_trig = {}
+    for s in *model.builtin_scales
+      old_trig[s.label] = s if new_trig[s.label]
+    swapped = {}
+    for s in *model.builtin_scales
+      entry = new_trig[s.label] or s
+      table.insert swapped, entry
+    model.builtin_scales = swapped
+    model.angle_unit = unit
+    for ring in *model.rings
+      for side in *{ "inner", "outer" }
+        scale = ring[side]
+        if scale and old_trig[scale.label] == scale
+          ring[side] = new_trig[scale.label]
+    unit
 
   model.reset = =>
     model.rings = {}
@@ -169,10 +205,14 @@ new_model = (opts = {}) ->
       global_rotation: model.global_rotation
       custom_scales: custom
       min_tick_angle: model.min_tick_angle
+      angle_unit: model.angle_unit
     }
 
   model.restore = (data) =>
     return model unless type(data) == "table"
+    -- Restore the unit before the rings: their slots resolve scales by label.
+    if data.angle_unit ~= nil
+      model\set_angle_unit data.angle_unit
     model.custom_scales = {}
     -- Old backups carried a "hidden" list; visibility is gone, so it is
     -- ignored on restore (and never written back by serialize).
@@ -214,7 +254,7 @@ new_model = (opts = {}) ->
         scale = new_scale def
         if scale.error
           table.insert errors, { label: def.label or "?", message: scale.error }
-        elseif not builtin_label scale.label
+        elseif not builtin_label scale.label, model.builtin_scales
           table.insert imported, scale
       else
         table.insert errors, { label: "?", message: "definition is not a table" }

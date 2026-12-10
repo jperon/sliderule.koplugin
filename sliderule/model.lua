@@ -1,8 +1,13 @@
-local new_scale, builtin_scales, is_finite
+local new_scale, builtin_scales, trig_scales, is_finite
 do
   local _obj_0 = require("sliderule.scales")
-  new_scale, builtin_scales, is_finite = _obj_0.new_scale, _obj_0.builtin_scales, _obj_0.is_finite
+  new_scale, builtin_scales, trig_scales, is_finite = _obj_0.new_scale, _obj_0.builtin_scales, _obj_0.trig_scales, _obj_0.is_finite
 end
+local ANGLE_UNITS = {
+  "deg",
+  "grad",
+  "rad"
+}
 local DEFAULT_RING_SPECS = {
   {
     inner = nil,
@@ -38,14 +43,28 @@ valid_group = function(group)
   return nil
 end
 local builtin_label
-builtin_label = function(label)
-  for _index_0 = 1, #builtin_scales do
-    local s = builtin_scales[_index_0]
+builtin_label = function(label, list)
+  if list == nil then
+    list = builtin_scales
+  end
+  local _list_0 = (list or builtin_scales)
+  for _index_0 = 1, #_list_0 do
+    local s = _list_0[_index_0]
     if s.label == label then
       return true
     end
   end
   return false
+end
+local valid_angle_unit
+valid_angle_unit = function(unit)
+  for _index_0 = 1, #ANGLE_UNITS do
+    local name = ANGLE_UNITS[_index_0]
+    if unit == name then
+      return name
+    end
+  end
+  return "deg"
 end
 local new_model
 new_model = function(opts)
@@ -58,17 +77,24 @@ new_model = function(opts)
     cursor_angle = 0,
     global_rotation = 0,
     custom_scales = { },
-    min_tick_angle = opts.min_tick_angle or 3
+    min_tick_angle = opts.min_tick_angle or 3,
+    angle_unit = "deg",
+    builtin_scales = { }
   }
+  for _index_0 = 1, #builtin_scales do
+    local s = builtin_scales[_index_0]
+    table.insert(model.builtin_scales, s)
+  end
   model.all_scales = function(self)
     local list = { }
-    for _index_0 = 1, #builtin_scales do
-      local s = builtin_scales[_index_0]
-      table.insert(list, s)
-    end
-    local _list_0 = model.custom_scales
+    local _list_0 = model.builtin_scales
     for _index_0 = 1, #_list_0 do
       local s = _list_0[_index_0]
+      table.insert(list, s)
+    end
+    local _list_1 = model.custom_scales
+    for _index_0 = 1, #_list_1 do
+      local s = _list_1[_index_0]
       table.insert(list, s)
     end
     return list
@@ -91,6 +117,48 @@ new_model = function(opts)
       rotation = spec.rotation or 0,
       group = valid_group(spec.group)
     }
+  end
+  model.set_angle_unit = function(self, unit)
+    unit = valid_angle_unit(unit)
+    local new_trig = { }
+    local _list_0 = trig_scales(unit)
+    for _index_0 = 1, #_list_0 do
+      local s = _list_0[_index_0]
+      new_trig[s.label] = s
+    end
+    local old_trig = { }
+    local _list_1 = model.builtin_scales
+    for _index_0 = 1, #_list_1 do
+      local s = _list_1[_index_0]
+      if new_trig[s.label] then
+        old_trig[s.label] = s
+      end
+    end
+    local swapped = { }
+    local _list_2 = model.builtin_scales
+    for _index_0 = 1, #_list_2 do
+      local s = _list_2[_index_0]
+      local entry = new_trig[s.label] or s
+      table.insert(swapped, entry)
+    end
+    model.builtin_scales = swapped
+    model.angle_unit = unit
+    local _list_3 = model.rings
+    for _index_0 = 1, #_list_3 do
+      local ring = _list_3[_index_0]
+      local _list_4 = {
+        "inner",
+        "outer"
+      }
+      for _index_1 = 1, #_list_4 do
+        local side = _list_4[_index_1]
+        local scale = ring[side]
+        if scale and old_trig[scale.label] == scale then
+          ring[side] = new_trig[scale.label]
+        end
+      end
+    end
+    return unit
   end
   model.reset = function(self)
     model.rings = { }
@@ -241,12 +309,16 @@ new_model = function(opts)
       cursor_angle = model.cursor_angle,
       global_rotation = model.global_rotation,
       custom_scales = custom,
-      min_tick_angle = model.min_tick_angle
+      min_tick_angle = model.min_tick_angle,
+      angle_unit = model.angle_unit
     }
   end
   model.restore = function(self, data)
     if not (type(data) == "table") then
       return model
+    end
+    if data.angle_unit ~= nil then
+      model:set_angle_unit(data.angle_unit)
     end
     model.custom_scales = { }
     if type(data.custom_scales) == "table" then
@@ -311,7 +383,7 @@ new_model = function(opts)
             label = def.label or "?",
             message = scale.error
           })
-        elseif not builtin_label(scale.label) then
+        elseif not builtin_label(scale.label, model.builtin_scales) then
           table.insert(imported, scale)
         end
       else
