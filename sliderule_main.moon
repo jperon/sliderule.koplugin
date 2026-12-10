@@ -168,6 +168,12 @@ SlideRuleWidget = InputContainer\extend {
       -- The reference caps flat bands at 110 CSS px; scale that to this
       -- screen's size instead of a fixed pixel count.
       band_height_cap: Screen\scaleBySize 110
+      -- Real glyph widths: the painter draws with Font\getFace sized by the
+      -- screen density, so counting characters would badly under-estimate
+      -- the labels on the device.
+      measure_text: (text, size) ->
+        face = Font\getFace "cfont", max(8, floor(size))
+        RenderText\sizeUtf8Text(0, Screen\getWidth!, face, text, true, false).x
     }
     @sync_gestures!
     if Device\hasKeys!

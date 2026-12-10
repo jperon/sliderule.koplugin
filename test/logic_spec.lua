@@ -874,6 +874,133 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- geometry: étiquettes denses mesurées avec des métriques larges
+-- ---------------------------------------------------------------------------
+do
+  -- 20 px par caractère UTF-8, quelle que soit la taille : bien plus large
+  -- que l'estimation par nombre d'octets. Toute étiquette conservée alors
+  -- qu'elle chevaucherait sa voisine selon cette mesure trahit un filtre qui
+  -- n'a pas utilisé la largeur mesurée.
+  local function wide_measure(text, size)
+    local chars = 0
+    for _ in text:gmatch("[^\128-\191]") do
+      chars = chars + 1
+    end
+    return chars * 20
+  end
+
+  -- Une échelle par anneau : tous les textes d'un anneau appartiennent alors
+  -- à la même échelle, sans ambiguïté d'attribution.
+  local function one_scale_ring(label)
+    return { rotatable = true, rotation = 0, outer = scales.scale_by_label(label) }
+  end
+  local dense_rings = { one_scale_ring("K"), one_scale_ring("A"), one_scale_ring("S") }
+
+  local function radius_at(l, p)
+    return math.sqrt((p.x - l.cx) ^ 2 + (p.y - l.cy) ^ 2)
+  end
+  -- Angle de graduation (0 = haut, sens horaire), celui que compare le
+  -- filtre séquentiel : le tri par angle écran mettrait la paire de
+  -- recouvrement (dernière, première) côte à côte, alors qu'elle n'est
+  -- jamais comparée.
+  local function tick_angle(l, p)
+    return (math.deg(math.atan2(p.y - l.cy, p.x - l.cx)) + 90) % 360
+  end
+  local function text_count(l)
+    local n = 0
+    for _, p in ipairs(l:primitives()) do
+      if p.kind == "text" then n = n + 1 end
+    end
+    return n
+  end
+
+  -- Numéros d'un anneau (la lettre d'échelle a son propre créneau réservé,
+  -- elle n'est pas placée par le filtre d'espacement des niveaux 1).
+  local function ring_numerals(l, prims)
+    local by_ring = {}
+    for i = 1, #l.rings do by_ring[i] = {} end
+    for _, p in ipairs(prims) do
+      if p.kind == "text" then
+        local r = radius_at(l, p)
+        for i = 1, #l.rings do
+          local rr = l:ring_radii(i)
+          if r >= rr.inner - 1 and r <= rr.outer + 1 then
+            local scale = l.rings[i].outer or l.rings[i].inner
+            if p.text ~= scale.label then
+              by_ring[i][#by_ring[i] + 1] = p
+            end
+            break
+          end
+        end
+      end
+    end
+    return by_ring
+  end
+
+  -- Circulaire : deux numéros consécutifs d'un même anneau, en angle, ne se
+  -- chevauchent pas le long de l'arc.
+  local circular = geometry.new_layout({
+    width = 400, height = 400, rings = dense_rings, measure_text = wide_measure,
+  })
+  local circ_ok, circ_detail, circ_pairs = true, nil, 0
+  for i, texts in ipairs(ring_numerals(circular, circular:primitives())) do
+    table.sort(texts, function(a, b) return tick_angle(circular, a) < tick_angle(circular, b) end)
+    for k = 2, #texts do
+      local a, b = texts[k - 1], texts[k]
+      local gap = math.rad(tick_angle(circular, b) - tick_angle(circular, a))
+      local arc = gap * (radius_at(circular, a) + radius_at(circular, b)) / 2
+      local need = (wide_measure(a.text, a.size) + wide_measure(b.text, b.size)) / 2
+      circ_pairs = circ_pairs + 1
+      if arc < need - 1e-6 then
+        circ_ok = false
+        circ_detail = ("ring %d: %q et %q, arc %.1f < %.1f"):format(i, a.text, b.text, arc, need)
+      end
+    end
+  end
+  check("geometry: numéros circulaires espacés selon la largeur mesurée",
+    circ_ok and circ_pairs > 0, circ_detail or ("%d paires"):format(circ_pairs))
+
+  -- Plat : deux numéros consécutifs d'une même bande, en x, ne se chevauchent
+  -- pas horizontalement.
+  local flat = geometry.new_layout({
+    width = 400, height = 400, mode = "flat", rings = dense_rings,
+    measure_text = wide_measure,
+  })
+  local flat_prims = flat:primitives()
+  local flat_ok, flat_detail, flat_pairs = true, nil, 0
+  for i = 1, #flat.rings do
+    local band = flat:band_y_range(i)
+    local texts = {}
+    for _, p in ipairs(flat_prims) do
+      if p.kind == "text" and p.y > band.top and p.y < band.bottom then
+        local scale = flat.rings[i].outer or flat.rings[i].inner
+        if p.text ~= scale.label then texts[#texts + 1] = p end
+      end
+    end
+    table.sort(texts, function(a, b) return a.x < b.x end)
+    for k = 2, #texts do
+      local a, b = texts[k - 1], texts[k]
+      local need = (wide_measure(a.text, a.size) + wide_measure(b.text, b.size)) / 2
+      flat_pairs = flat_pairs + 1
+      if b.x - a.x < need - 1e-6 then
+        flat_ok = false
+        flat_detail = ("bande %d: %q et %q, écart %.1f < %.1f"):format(
+          i, a.text, b.text, b.x - a.x, need)
+      end
+    end
+  end
+  check("geometry flat: numéros espacés selon la largeur mesurée",
+    flat_ok and flat_pairs > 0, flat_detail or ("%d paires"):format(flat_pairs))
+
+  -- Le test n'est pas vide : ces métriques larges font bien disparaître des
+  -- étiquettes par rapport à l'estimation par défaut.
+  local default_circular = geometry.new_layout({ width = 400, height = 400, rings = dense_rings })
+  check("geometry: les métriques larges éliminent des étiquettes",
+    text_count(circular) < text_count(default_circular),
+    ("large %d, défaut %d"):format(text_count(circular), text_count(default_circular)))
+end
+
+-- ---------------------------------------------------------------------------
 -- light_paint_tick : décision pure (sliderule_main, chargé sans KOReader)
 -- ---------------------------------------------------------------------------
 do
