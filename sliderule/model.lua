@@ -6,7 +6,8 @@ end
 local ANGLE_UNITS = {
   "deg",
   "grad",
-  "rad"
+  "rad",
+  "mil"
 }
 local DEFAULT_RING_SPECS = {
   {

@@ -167,6 +167,35 @@ do
   end
   check("angle units: trig labels carry no degree sign", no_degree_sign)
 
+  -- Millièmes (mil OTAN, 6400 par tour) : 90 deg = 1600, 45 deg = 800.
+  local S_mil, T_mil = trig("mil", "S"), trig("mil", "T")
+  check("angle units: S mil range is [5.7*160/9, 1600]",
+    close(S_mil.range[1], 5.7 * 160 / 9) and S_mil.range[2] == 1600,
+    S_mil.range[1] .. "," .. S_mil.range[2])
+  check("angle units: T mil range ends at 800", T_mil.range[2] == 800, T_mil.range[2])
+  local function level1_at(scale, value)
+    for _, t in ipairs(scale:generate_ticks(0.5)) do
+      if close(t.value, value) and t.level == 1 then return t end
+    end
+  end
+  check("angle units: S mil keeps 1600 at level 1", level1_at(S_mil, 1600) ~= nil)
+  check("angle units: T mil keeps 800 at level 1", level1_at(T_mil, 800) ~= nil)
+  local d1 = D:value_to_angle(1)
+  check("angle units: S mil(1600) aligns with D(1)",
+    close(S_mil:value_to_angle(1600), d1, 1.5))
+  check("angle units: S mil(1600) matches S deg(90)",
+    close(S_mil:value_to_angle(1600), S_deg:value_to_angle(90)))
+
+  -- The "Mils" option label, translated through sliderule_i18n.
+  package.loaded.gettext = setmetatable({ current_lang = "fr" }, {
+    __call = function(_, msgid) return msgid end,
+  })
+  local i18n = require("sliderule_i18n")
+  check("angle units: Mils is translated to French", i18n._("Mils") == "Millièmes", i18n._("Mils"))
+  package.loaded.gettext.current_lang = "C"
+  check("angle units: Mils stays English outside French", i18n._("Mils") == "Mils", i18n._("Mils"))
+  package.loaded.gettext.current_lang = "fr"
+
   -- angle_unit survives serialize/restore, and ring slots follow the swap.
   local m = models.new_model()
   m:add_ring()
@@ -179,6 +208,17 @@ do
     m2.angle_unit == "rad" and m2.rings[3].outer ~= nil and
       m2.rings[3].outer.angle_unit == "rad" and
       m2:scale_by_label("S").angle_unit == "rad")
+
+  -- The model accepts "mil" and serializes it like the other units.
+  local mm = models.new_model()
+  mm:add_ring()
+  mm:set_ring_scale(3, "outer", "S")
+  mm:set_angle_unit("mil")
+  local mil_data = mm:serialize()
+  local mm2 = models.new_model():restore(mil_data)
+  check("angle units: model accepts and serializes mil",
+    mil_data.angle_unit == "mil" and mm2.angle_unit == "mil" and
+      mm2:scale_by_label("S").angle_unit == "mil")
 end
 
 -- ---------------------------------------------------------------------------

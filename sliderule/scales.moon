@@ -276,11 +276,11 @@ new_scale = (opts = {}) ->
   scale
 
 -- Trigonometric scales S, T and ST for one angle unit. The degree ranges
--- are converted to the unit (grades: ×10/9, radians: ×π/180) and the formula
--- converts the input to radians first. `angle_unit` travels with the scale so
--- the tick labels can follow the unit.
+-- are converted to the unit (grades: ×10/9, radians: ×π/180, millièmes:
+-- ×160/9) and the formula converts the input to radians first. `angle_unit`
+-- travels with the scale so the tick labels can follow the unit.
 trig_scales = (unit = "deg") ->
-  unit = "deg" unless unit == "grad" or unit == "rad"
+  unit = "deg" unless unit == "grad" or unit == "rad" or unit == "mil"
   factor = 1
   to_rad = deg
   arg_text = "x * math.pi / 180"
@@ -292,6 +292,10 @@ trig_scales = (unit = "deg") ->
     factor = pi / 180
     to_rad = (x) -> x
     arg_text = "x"
+  elseif unit == "mil"
+    factor = 160 / 9
+    to_rad = (x) -> x * pi / 3200
+    arg_text = "x * math.pi / 3200"
   defs = {
     {
       label: "S"

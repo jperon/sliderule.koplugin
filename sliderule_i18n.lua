@@ -10,6 +10,7 @@ local FR = {
   ["Degrees"] = "Degrés",
   ["Grads"] = "Grades",
   ["Radians"] = "Radians",
+  ["Mils"] = "Millièmes",
   ["Landscape orientation"] = "Orientation paysage",
   ["Rings"] = "Anneaux",
   ["Ring"] = "Anneau",

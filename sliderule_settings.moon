@@ -223,7 +223,7 @@ remove_items = (ctx, on_change) ->
   items
 
 -- Angle unit of the trig scales: one checkable entry per unit.
-ANGLE_UNIT_LABELS = { { "deg", "Degrees" }, { "grad", "Grads" }, { "rad", "Radians" } }
+ANGLE_UNIT_LABELS = { { "deg", "Degrees" }, { "grad", "Grads" }, { "rad", "Radians" }, { "mil", "Mils" } }
 
 angle_unit_items = (ctx, on_change) ->
   items = {}

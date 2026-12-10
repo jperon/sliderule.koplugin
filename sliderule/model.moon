@@ -9,7 +9,7 @@
 
 import new_scale, builtin_scales, trig_scales, is_finite from require "sliderule.scales"
 
-ANGLE_UNITS = { "deg", "grad", "rad" }
+ANGLE_UNITS = { "deg", "grad", "rad", "mil" }
 
 DEFAULT_RING_SPECS = {
   { inner: nil, outer: "D", rotatable: false, rotation: 0 }

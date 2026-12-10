@@ -449,7 +449,7 @@ trig_scales = function(unit)
   if unit == nil then
     unit = "deg"
   end
-  if not (unit == "grad" or unit == "rad") then
+  if not (unit == "grad" or unit == "rad" or unit == "mil") then
     unit = "deg"
   end
   local factor = 1
@@ -467,6 +467,12 @@ trig_scales = function(unit)
       return x
     end
     arg_text = "x"
+  elseif unit == "mil" then
+    factor = 160 / 9
+    to_rad = function(x)
+      return x * pi / 3200
+    end
+    arg_text = "x * math.pi / 3200"
   end
   local defs = {
     {

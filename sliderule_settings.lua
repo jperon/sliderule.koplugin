@@ -337,6 +337,10 @@ local ANGLE_UNIT_LABELS = {
   {
     "rad",
     "Radians"
+  },
+  {
+    "mil",
+    "Mils"
   }
 }
 local angle_unit_items
