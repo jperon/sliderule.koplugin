@@ -23,6 +23,18 @@ local normalize_angle
 normalize_angle = function(angle)
   return ((angle % 360) + 360) % 360
 end
+local utf8_length
+utf8_length = function(text)
+  local count = 0
+  for _ in tostring(text):gmatch("[^\128-\191]") do
+    count = count + 1
+  end
+  return count
+end
+local default_measure_text
+default_measure_text = function(text, size)
+  return utf8_length(text) * size * 0.6
+end
 local linked_indices
 linked_indices = function(rings, index)
   local indices = {
@@ -63,6 +75,7 @@ new_layout = function(opts)
     off_center = opts.off_center or false,
     precise = opts.precise or false,
     is_visible = opts.is_visible or default_is_visible,
+    measure_text = opts.measure_text or default_measure_text,
     dragging = nil,
     cx = 0,
     cy = 0,
@@ -607,6 +620,7 @@ new_layout = function(opts)
     local label_offset = scale_label_offset
     local occupied = { }
     local prev_occupied = nil
+    local prev_occupied_width = 0
     for _index_0 = 1, #ticks do
       local _continue_0 = false
       repeat
@@ -620,17 +634,23 @@ new_layout = function(opts)
           _continue_0 = true
           break
         end
+        local width = layout.measure_text(format_tick_label(tick.value, scale, tick.deg_value), label_font_size)
         if prev_occupied then
           local diff = abs(angle - prev_occupied) % 360
           if diff > 180 then
             diff = 360 - diff
           end
-          if diff < min_label_angle then
+          local min_gap = min_label_angle
+          if approx_label_r ~= 0 then
+            min_gap = max(min_gap, ((prev_occupied_width + width) / 2 + 4) / approx_label_r * 180 / pi)
+          end
+          if diff < min_gap then
             _continue_0 = true
             break
           end
         end
         prev_occupied = angle
+        prev_occupied_width = width
         table.insert(occupied, normalize_angle(angle + rotation))
         _continue_0 = true
       until true
@@ -679,6 +699,7 @@ new_layout = function(opts)
       spread = spread + 3
     end
     local last_label_angle = nil
+    local last_label_width = 0
     for _index_0 = 1, #ticks do
       local _continue_0 = false
       repeat
@@ -720,15 +741,21 @@ new_layout = function(opts)
           show_label = false
         end
         if show_label then
+          local width = layout.measure_text(format_tick_label(tick.value, scale, tick.deg_value), font_size)
           if last_label_angle then
             local diff = abs(angle - last_label_angle) % 360
             if diff > 180 then
               diff = 360 - diff
             end
-            show_label = diff >= min_label_angle
+            local min_gap = min_label_angle
+            if approx_label_r ~= 0 then
+              min_gap = max(min_gap, ((last_label_width + width) / 2 + 4) / approx_label_r * 180 / pi)
+            end
+            show_label = diff >= min_gap
           end
           if show_label then
             last_label_angle = angle
+            last_label_width = width
           end
         end
         local tick_color
@@ -974,7 +1001,7 @@ new_layout = function(opts)
     table.sort(instances, function(a, b)
       return a.x < b.x
     end)
-    local letter_width = #scale.label * font_size * 0.6
+    local letter_width = layout.measure_text(scale.label, font_size)
     local last_label_right = 24 + letter_width + 4
     local label_half = font_size * 0.5
     for _index_0 = 1, #instances do
@@ -1005,7 +1032,7 @@ new_layout = function(opts)
           break
         end
         local label = format_tick_label(inst.value, scale, inst.deg_value)
-        local label_width = #label * font_size * 0.6
+        local label_width = layout.measure_text(label, font_size)
         local label_left = inst.x - label_width / 2
         if label_left < last_label_right + 2 then
           _continue_0 = true

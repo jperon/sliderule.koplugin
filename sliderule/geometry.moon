@@ -37,6 +37,18 @@ colors = {
 normalize_angle = (angle) ->
   ((angle % 360) + 360) % 360
 
+-- Number of UTF-8 characters in `text`: KOReader draws glyphs, and a
+-- multi-byte character such as "π" is one glyph, not two.
+utf8_length = (text) ->
+  count = 0
+  for _ in tostring(text)\gmatch "[^\128-\191]"
+    count += 1
+  count
+
+-- Width estimate used when the caller has no font metrics (pure-logic
+-- tests): 0.6 em per UTF-8 character, the historical approximation.
+default_measure_text = (text, size) -> utf8_length(text) * size * 0.6
+
 -- Indices that move with ring `index`: itself plus every ring sharing its
 -- non-nil group (a ring without a group moves alone).
 linked_indices = (rings, index) ->
@@ -65,6 +77,9 @@ new_layout = (opts = {}) ->
     off_center: opts.off_center or false
     precise: opts.precise or false
     is_visible: opts.is_visible or default_is_visible
+    -- (text, size) -> width in px. The KOReader shell passes real font
+    -- metrics; pure-logic callers fall back to the per-character estimate.
+    measure_text: opts.measure_text or default_measure_text
     dragging: nil
     cx: 0
     cy: 0
@@ -379,15 +394,21 @@ new_layout = (opts = {}) ->
     label_offset = scale_label_offset
     occupied = {}
     prev_occupied = nil
+    prev_occupied_width = 0
     for tick in *ticks
       continue unless (tick.level or 1) == 1
       angle = scale\value_to_angle tick.value
       continue unless angle
+      width = layout.measure_text format_tick_label(tick.value, scale, tick.deg_value), label_font_size
       if prev_occupied
         diff = abs(angle - prev_occupied) % 360
         diff = 360 - diff if diff > 180
-        continue if diff < min_label_angle
+        min_gap = min_label_angle
+        if approx_label_r ~= 0
+          min_gap = max min_gap, ((prev_occupied_width + width) / 2 + 4) / approx_label_r * 180 / pi
+        continue if diff < min_gap
       prev_occupied = angle
+      prev_occupied_width = width
       table.insert occupied, normalize_angle angle + rotation
     spread = 0
     while spread <= 60
@@ -414,6 +435,7 @@ new_layout = (opts = {}) ->
       spread += 3
 
     last_label_angle = nil
+    last_label_width = 0
     for tick in *ticks
       angle = scale\value_to_angle tick.value
       continue unless angle
@@ -442,12 +464,17 @@ new_layout = (opts = {}) ->
         font_size = 0
         show_label = false
       if show_label
+        width = layout.measure_text format_tick_label(tick.value, scale, tick.deg_value), font_size
         if last_label_angle
           diff = abs(angle - last_label_angle) % 360
           diff = 360 - diff if diff > 180
-          show_label = diff >= min_label_angle
+          min_gap = min_label_angle
+          if approx_label_r ~= 0
+            min_gap = max min_gap, ((last_label_width + width) / 2 + 4) / approx_label_r * 180 / pi
+          show_label = diff >= min_gap
         if show_label
           last_label_angle = angle
+          last_label_width = width
       tick_color = if is_half
         colors.accent
       elseif level == 1
@@ -589,7 +616,7 @@ new_layout = (opts = {}) ->
 
     -- The scale letter is drawn in the left margin, past the tick ends:
     -- reserve its width so no numeral is drawn over it.
-    letter_width = #scale.label * font_size * 0.6
+    letter_width = layout.measure_text scale.label, font_size
     last_label_right = 24 + letter_width + 4
     label_half = font_size * 0.5
     for inst in *instances
@@ -612,8 +639,7 @@ new_layout = (opts = {}) ->
       }
       continue unless inst.show_label
       label = format_tick_label inst.value, scale, inst.deg_value
-      -- No canvas to measure text with here: approximate the glyph width.
-      label_width = #label * font_size * 0.6
+      label_width = layout.measure_text label, font_size
       label_left = inst.x - label_width / 2
       continue if label_left < last_label_right + 2
       -- The text primitive is centered on y: push the whole glyph box past
