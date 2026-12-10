@@ -22,7 +22,7 @@ UIManager = require "ui/uimanager"
 WidgetContainer = require "ui/widget/container/widgetcontainer"
 
 import _ from require "sliderule_i18n"
-import ceil, floor, max from math
+import ceil, floor, max, min from math
 import new_model from require "sliderule.model"
 import new_layout from require "sliderule.geometry"
 import paint from require "sliderule.koreader_painter"

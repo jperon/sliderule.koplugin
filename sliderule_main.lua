@@ -17,10 +17,10 @@ local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local _
 _ = require("sliderule_i18n")._
-local ceil, floor, max
+local ceil, floor, max, min
 do
   local _obj_0 = math
-  ceil, floor, max = _obj_0.ceil, _obj_0.floor, _obj_0.max
+  ceil, floor, max, min = _obj_0.ceil, _obj_0.floor, _obj_0.max, _obj_0.min
 end
 local new_model
 new_model = require("sliderule.model").new_model
