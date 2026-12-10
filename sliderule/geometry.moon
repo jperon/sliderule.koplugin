@@ -481,7 +481,7 @@ new_layout = (opts = {}) ->
           kind: "text"
           x: lx
           y: ly
-          text: format_tick_label tick.value, scale
+          text: format_tick_label tick.value, scale, tick.deg_value
           size: font_size
           angle: label_total + 90
           color: tick_color
@@ -583,6 +583,7 @@ new_layout = (opts = {}) ->
           is_half: is_half
           show_label: show_label
           value: tick.value
+          deg_value: tick.deg_value
         }
     table.sort instances, (a, b) -> a.x < b.x
 
@@ -610,7 +611,7 @@ new_layout = (opts = {}) ->
         color: tick_color
       }
       continue unless inst.show_label
-      label = format_tick_label inst.value, scale
+      label = format_tick_label inst.value, scale, inst.deg_value
       -- No canvas to measure text with here: approximate the glyph width.
       label_width = #label * font_size * 0.6
       label_left = inst.x - label_width / 2

@@ -767,7 +767,7 @@ new_layout = function(opts)
             kind = "text",
             x = lx,
             y = ly,
-            text = format_tick_label(tick.value, scale),
+            text = format_tick_label(tick.value, scale, tick.deg_value),
             size = font_size,
             angle = label_total + 90,
             color = tick_color
@@ -956,7 +956,8 @@ new_layout = function(opts)
               line_width = line_width,
               is_half = is_half,
               show_label = show_label,
-              value = tick.value
+              value = tick.value,
+              deg_value = tick.deg_value
             })
             _continue_1 = true
           until true
@@ -1003,7 +1004,7 @@ new_layout = function(opts)
           _continue_0 = true
           break
         end
-        local label = format_tick_label(inst.value, scale)
+        local label = format_tick_label(inst.value, scale, inst.deg_value)
         local label_width = #label * font_size * 0.6
         local label_left = inst.x - label_width / 2
         if label_left < last_label_right + 2 then
