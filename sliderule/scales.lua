@@ -267,6 +267,30 @@ new_scale = function(opts)
       end
       d = d + step
     end
+    local has_max = false
+    for _index_0 = 1, #ticks do
+      local t = ticks[_index_0]
+      if t.value == max_v then
+        has_max = true
+      end
+    end
+    if not (has_max) then
+      local a_min = scale:value_to_angle(min_v)
+      local a_max = scale:value_to_angle(max_v)
+      if a_min and a_max then
+        local diff = abs(a_max - a_min) % 360
+        if diff > 180 then
+          diff = 360 - diff
+        end
+        if diff > 0.01 then
+          table.insert(ticks, {
+            value = max_v,
+            level = 1,
+            priority = true
+          })
+        end
+      end
+    end
     table.sort(ticks, function(a, b)
       return a.value < b.value
     end)

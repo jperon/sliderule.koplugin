@@ -434,6 +434,17 @@ new_layout = (opts = {}) ->
         break
       spread += 3
 
+    -- Priority labels (the upper bound of a trig range) are always drawn:
+    -- ordinary labels that would overlap one give way, wherever they sit in
+    -- the sweep. Place them first so the sequential filter can avoid them.
+    priority_labels = {}
+    for tick in *ticks
+      continue unless tick.priority and (tick.level or 1) == 1
+      angle = scale\value_to_angle tick.value
+      continue unless angle
+      width = layout.measure_text format_tick_label(tick.value, scale, tick.deg_value), label_font_size
+      table.insert priority_labels, { angle: angle, width: width }
+
     last_label_angle = nil
     last_label_width = 0
     for tick in *ticks
@@ -465,14 +476,25 @@ new_layout = (opts = {}) ->
         show_label = false
       if show_label
         width = layout.measure_text format_tick_label(tick.value, scale, tick.deg_value), font_size
-        if last_label_angle
-          diff = abs(angle - last_label_angle) % 360
-          diff = 360 - diff if diff > 180
-          min_gap = min_label_angle
-          if approx_label_r ~= 0
-            min_gap = max min_gap, ((last_label_width + width) / 2 + 4) / approx_label_r * 180 / pi
-          show_label = diff >= min_gap
-        if show_label
+        unless tick.priority
+          if last_label_angle
+            diff = abs(angle - last_label_angle) % 360
+            diff = 360 - diff if diff > 180
+            min_gap = min_label_angle
+            if approx_label_r ~= 0
+              min_gap = max min_gap, ((last_label_width + width) / 2 + 4) / approx_label_r * 180 / pi
+            show_label = diff >= min_gap
+          if show_label
+            for placed in *priority_labels
+              diff = abs(angle - placed.angle) % 360
+              diff = 360 - diff if diff > 180
+              min_gap = min_label_angle
+              if approx_label_r ~= 0
+                min_gap = max min_gap, ((placed.width + width) / 2 + 4) / approx_label_r * 180 / pi
+              if diff < min_gap
+                show_label = false
+                break
+        if show_label and not tick.priority
           last_label_angle = angle
           last_label_width = width
       tick_color = if is_half
@@ -609,6 +631,7 @@ new_layout = (opts = {}) ->
           line_width: line_width
           is_half: is_half
           show_label: show_label
+          priority: tick.priority
           value: tick.value
           deg_value: tick.deg_value
         }
@@ -619,6 +642,14 @@ new_layout = (opts = {}) ->
     letter_width = layout.measure_text scale.label, font_size
     last_label_right = 24 + letter_width + 4
     label_half = font_size * 0.5
+    -- Priority labels are always drawn: ordinary labels that would overlap
+    -- one give way. Their spans are known up front, in both directions.
+    priority_spans = {}
+    for inst in *instances
+      continue unless inst.show_label and inst.priority
+      label = format_tick_label inst.value, scale, inst.deg_value
+      width = layout.measure_text label, font_size
+      table.insert priority_spans, { left: inst.x - width / 2, right: inst.x + width / 2 }
     for inst in *instances
       tick_color = if inst.is_half
         colors.accent
@@ -641,7 +672,15 @@ new_layout = (opts = {}) ->
       label = format_tick_label inst.value, scale, inst.deg_value
       label_width = layout.measure_text label, font_size
       label_left = inst.x - label_width / 2
-      continue if label_left < last_label_right + 2
+      label_right = inst.x + label_width / 2
+      unless inst.priority
+        continue if label_left < last_label_right + 2
+        blocked = false
+        for span in *priority_spans
+          if label_left < span.right + 2 and label_right > span.left - 2
+            blocked = true
+            break
+        continue if blocked
       -- The text primitive is centered on y: push the whole glyph box past
       -- the tick end so numerals never sit on the graduations, and keep it
       -- inside the band.

@@ -167,6 +167,20 @@ new_scale = (opts = {}) ->
               if l3_val >= min_v and l3_val < max_v
                 table.insert ticks, { value: l3_val, level: 3 }
       d += step
+    -- Keep the upper bound as a graduation when it lands at a different
+    -- angle from the lower bound: the trig scales need their round angle
+    -- (S: 90 deg, T: 45 deg). On decade scales (D [1, 10], A, K, C...) the
+    -- max wraps back onto the min and must not be duplicated.
+    has_max = false
+    for t in *ticks
+      has_max = true if t.value == max_v
+    unless has_max
+      a_min = scale\value_to_angle min_v
+      a_max = scale\value_to_angle max_v
+      if a_min and a_max
+        diff = abs(a_max - a_min) % 360
+        diff = 360 - diff if diff > 180
+        table.insert ticks, { value: max_v, level: 1, priority: true } if diff > 0.01
     table.sort ticks, (a, b) -> a.value < b.value
     ticks
 

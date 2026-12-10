@@ -698,6 +698,31 @@ new_layout = function(opts)
       end
       spread = spread + 3
     end
+    local priority_labels = { }
+    for _index_0 = 1, #ticks do
+      local _continue_0 = false
+      repeat
+        local tick = ticks[_index_0]
+        if not (tick.priority and (tick.level or 1) == 1) then
+          _continue_0 = true
+          break
+        end
+        local angle = scale:value_to_angle(tick.value)
+        if not (angle) then
+          _continue_0 = true
+          break
+        end
+        local width = layout.measure_text(format_tick_label(tick.value, scale, tick.deg_value), label_font_size)
+        table.insert(priority_labels, {
+          angle = angle,
+          width = width
+        })
+        _continue_0 = true
+      until true
+      if not _continue_0 then
+        break
+      end
+    end
     local last_label_angle = nil
     local last_label_width = 0
     for _index_0 = 1, #ticks do
@@ -742,18 +767,37 @@ new_layout = function(opts)
         end
         if show_label then
           local width = layout.measure_text(format_tick_label(tick.value, scale, tick.deg_value), font_size)
-          if last_label_angle then
-            local diff = abs(angle - last_label_angle) % 360
-            if diff > 180 then
-              diff = 360 - diff
+          if not (tick.priority) then
+            if last_label_angle then
+              local diff = abs(angle - last_label_angle) % 360
+              if diff > 180 then
+                diff = 360 - diff
+              end
+              local min_gap = min_label_angle
+              if approx_label_r ~= 0 then
+                min_gap = max(min_gap, ((last_label_width + width) / 2 + 4) / approx_label_r * 180 / pi)
+              end
+              show_label = diff >= min_gap
             end
-            local min_gap = min_label_angle
-            if approx_label_r ~= 0 then
-              min_gap = max(min_gap, ((last_label_width + width) / 2 + 4) / approx_label_r * 180 / pi)
+            if show_label then
+              for _index_1 = 1, #priority_labels do
+                local placed = priority_labels[_index_1]
+                local diff = abs(angle - placed.angle) % 360
+                if diff > 180 then
+                  diff = 360 - diff
+                end
+                local min_gap = min_label_angle
+                if approx_label_r ~= 0 then
+                  min_gap = max(min_gap, ((placed.width + width) / 2 + 4) / approx_label_r * 180 / pi)
+                end
+                if diff < min_gap then
+                  show_label = false
+                  break
+                end
+              end
             end
-            show_label = diff >= min_gap
           end
-          if show_label then
+          if show_label and not tick.priority then
             last_label_angle = angle
             last_label_width = width
           end
@@ -983,6 +1027,7 @@ new_layout = function(opts)
               line_width = line_width,
               is_half = is_half,
               show_label = show_label,
+              priority = tick.priority,
               value = tick.value,
               deg_value = tick.deg_value
             })
@@ -1004,6 +1049,27 @@ new_layout = function(opts)
     local letter_width = layout.measure_text(scale.label, font_size)
     local last_label_right = 24 + letter_width + 4
     local label_half = font_size * 0.5
+    local priority_spans = { }
+    for _index_0 = 1, #instances do
+      local _continue_0 = false
+      repeat
+        local inst = instances[_index_0]
+        if not (inst.show_label and inst.priority) then
+          _continue_0 = true
+          break
+        end
+        local label = format_tick_label(inst.value, scale, inst.deg_value)
+        local width = layout.measure_text(label, font_size)
+        table.insert(priority_spans, {
+          left = inst.x - width / 2,
+          right = inst.x + width / 2
+        })
+        _continue_0 = true
+      until true
+      if not _continue_0 then
+        break
+      end
+    end
     for _index_0 = 1, #instances do
       local _continue_0 = false
       repeat
@@ -1034,9 +1100,24 @@ new_layout = function(opts)
         local label = format_tick_label(inst.value, scale, inst.deg_value)
         local label_width = layout.measure_text(label, font_size)
         local label_left = inst.x - label_width / 2
-        if label_left < last_label_right + 2 then
-          _continue_0 = true
-          break
+        local label_right = inst.x + label_width / 2
+        if not (inst.priority) then
+          if label_left < last_label_right + 2 then
+            _continue_0 = true
+            break
+          end
+          local blocked = false
+          for _index_1 = 1, #priority_spans do
+            local span = priority_spans[_index_1]
+            if label_left < span.right + 2 and label_right > span.left - 2 then
+              blocked = true
+              break
+            end
+          end
+          if blocked then
+            _continue_0 = true
+            break
+          end
         end
         local label_y = baseline + tick_dir * (inst.tick_len + label_half + 3)
         if tick_dir > 0 then

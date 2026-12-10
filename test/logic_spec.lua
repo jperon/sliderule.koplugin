@@ -87,6 +87,23 @@ do
   check("scales: larger min angle gives fewer ticks", #D:generate_ticks(10) < #D:generate_ticks(0.5))
   check("scales: reversed sqrt range still ticks", #scales.scale_by_label("sqrt"):generate_ticks(3) > 0)
 
+  -- The upper bound is only added when its angle differs from the lower
+  -- bound's: S and T gain their round angle, decade scales wrap max onto
+  -- min and must not duplicate 10/100/1000.
+  local function level1_at(scale, value)
+    for _, t in ipairs(scale:generate_ticks(3)) do
+      if t.level == 1 and close(t.value, value, 1e-9) then return t end
+    end
+    return nil
+  end
+  check("scales: D has no max tick", level1_at(D, 10) == nil)
+  check("scales: A has no max tick", level1_at(scales.scale_by_label("A"), 100) == nil)
+  check("scales: K has no max tick", level1_at(scales.scale_by_label("K"), 1000) == nil)
+  check("scales: S has its 90 deg bound at level 1",
+    level1_at(scales.scale_by_label("S"), 90) ~= nil)
+  check("scales: T has its 45 deg bound at level 1",
+    level1_at(scales.scale_by_label("T"), 45) ~= nil)
+
   -- built-ins
   local labels = {}
   for _, s in ipairs(scales.builtin_scales) do
@@ -121,15 +138,26 @@ do
   check("angle units: S(100/3 gon) aligns with D(5)", close(S_grad:value_to_angle(100 / 3), d5, 1.5))
   check("angle units: S(pi/6 rad) aligns with D(5)", close(S_rad:value_to_angle(math.pi / 6), d5, 1.5))
 
-  -- Radian labels are fractions of π. 90 is S's range endpoint, which the
-  -- log tick generator does not emit, so π/2 is checked on the formatter.
+  -- Radian labels are fractions of π, including the upper bound π/2 kept
+  -- as a priority tick.
   local labels = {}
+  local pi_half = nil
   for _, t in ipairs(S_rad:generate_ticks(0.5)) do
     labels[scales.format_tick_label(t.value, S_rad, t.deg_value)] = true
+    if math.abs(t.deg_value - 90) < 1e-6 then pi_half = t end
   end
   check("angle units: S rad labels are π fractions",
-    labels["π/6"] and labels["π/4"] and
+    labels["π/6"] and labels["π/4"] and labels["π/2"] and
       scales.format_tick_label(90 * math.pi / 180, S_rad, 90) == "π/2")
+  check("angle units: S rad keeps π/2 at level 1", pi_half ~= nil and pi_half.level == 1)
+  local T_rad = trig("rad", "T")
+  local pi_quarter = nil
+  for _, t in ipairs(T_rad:generate_ticks(0.5)) do
+    if math.abs(t.deg_value - 45) < 1e-6 then pi_quarter = t end
+  end
+  check("angle units: T rad keeps π/4 at level 1",
+    pi_quarter ~= nil and pi_quarter.level == 1 and
+      scales.format_tick_label(pi_quarter.value, T_rad, pi_quarter.deg_value) == "π/4")
 
   local no_degree_sign = true
   for _, t in ipairs(S_deg:generate_ticks(3)) do
@@ -998,6 +1026,74 @@ do
   check("geometry: les métriques larges éliminent des étiquettes",
     text_count(circular) < text_count(default_circular),
     ("large %d, défaut %d"):format(text_count(circular), text_count(default_circular)))
+
+  -- S en radians : la borne π/2 est prioritaire. Elle reste affichée et
+  -- aucune voisine ne la chevauche, même avec des métriques larges. À ce
+  -- rayon, 4π/9 (80°) serait sinon affiché et chevaucherait π/2 : c'est
+  -- bien l'ordinaire qui cède.
+  local S_rad
+  for _, s in ipairs(scales.trig_scales("rad")) do
+    if s.label == "S" then S_rad = s end
+  end
+  local function has_label(texts, text)
+    for _, p in ipairs(texts) do
+      if p.text == text then return true end
+    end
+    return false
+  end
+  local function circular_gap(a, b)
+    local d = math.abs(a - b) % 360
+    if d > 180 then d = 360 - d end
+    return d
+  end
+  local rad_rings = { { rotatable = true, rotation = 0, outer = S_rad } }
+  local circ_rad = geometry.new_layout({
+    width = 2000, height = 2000, rings = rad_rings, measure_text = wide_measure,
+  })
+  local rad_texts = ring_numerals(circ_rad, circ_rad:primitives())[1]
+  local pi2 = nil
+  for _, p in ipairs(rad_texts) do
+    if p.text == "π/2" then pi2 = p end
+  end
+  local circ_rad_ok = pi2 ~= nil
+  local would_overlap = false
+  if pi2 then
+    local r = radius_at(circ_rad, pi2)
+    local a80 = S_rad:value_to_angle(80 * math.pi / 180)
+    local a90 = S_rad:value_to_angle(90 * math.pi / 180)
+    would_overlap = math.rad(circular_gap(a80, a90)) * r <
+      (wide_measure("4π/9", pi2.size) + wide_measure("π/2", pi2.size)) / 2
+    for _, p in ipairs(rad_texts) do
+      if p ~= pi2 then
+        local arc = math.rad(circular_gap(tick_angle(circ_rad, p), tick_angle(circ_rad, pi2)))
+          * (radius_at(circ_rad, p) + r) / 2
+        local need = (wide_measure(p.text, p.size) + wide_measure(pi2.text, pi2.size)) / 2
+        if arc < need - 1e-6 then circ_rad_ok = false end
+      end
+    end
+  end
+  check("geometry: π/2 prioritaire reste affiché quand 4π/9 le chevaucherait",
+    circ_rad_ok and would_overlap and not has_label(rad_texts, "4π/9"))
+
+  local flat_rad = geometry.new_layout({
+    width = 400, height = 400, mode = "flat", rings = rad_rings,
+    measure_text = wide_measure,
+  })
+  local rad_band = flat_rad:band_y_range(1)
+  local pi2s, rad_others = {}, {}
+  for _, p in ipairs(flat_rad:primitives()) do
+    if p.kind == "text" and p.y > rad_band.top and p.y < rad_band.bottom and p.text ~= "S" then
+      if p.text == "π/2" then pi2s[#pi2s + 1] = p else rad_others[#rad_others + 1] = p end
+    end
+  end
+  local flat_rad_ok = #pi2s > 0 and not has_label(rad_others, "4π/9")
+  for _, a in ipairs(pi2s) do
+    for _, b in ipairs(rad_others) do
+      local need = (wide_measure(a.text, a.size) + wide_measure(b.text, b.size)) / 2
+      if math.abs(a.x - b.x) < need - 1e-6 then flat_rad_ok = false end
+    end
+  end
+  check("geometry flat: π/2 prioritaire reste affiché sans chevauchement", flat_rad_ok)
 end
 
 -- ---------------------------------------------------------------------------
