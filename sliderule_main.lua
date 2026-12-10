@@ -248,21 +248,32 @@ local SlideRuleWidget = InputContainer:extend({
     end
     return self.readout_line_h, self.readout_baseline
   end,
+  readout_text = function(self, entry)
+    return ("%s = %.4g"):format(entry.scale.label, entry.value)
+  end,
   readout_geometry = function(self, width, height)
     local reads = self.model:read_at_cursor()
     if #reads == 0 then
       return nil
     end
     local line_h, baseline = self:readout_line_metrics()
+    local face = Font:getFace("cfont", 14)
     local pad = 8
+    local gap = 16
+    local panel_w = width - 8
+    local text_max_w = 0
+    for _index_0 = 1, #reads do
+      local entry = reads[_index_0]
+      local text_w = RenderText:sizeUtf8Text(0, panel_w - 2 * pad, face, self:readout_text(entry), true, false).x
+      text_max_w = max(text_max_w, text_w)
+    end
     local max_lines = max(1, floor((height * 0.4 - 2 * pad) / line_h))
-    local columns = 1
-    local lines = #reads
+    local columns = max(1, min(#reads, floor((panel_w - 2 * pad + gap) / (text_max_w + gap))))
+    local lines = ceil(#reads / columns)
     while lines > max_lines do
       columns = columns + 1
       lines = ceil(#reads / columns)
     end
-    local panel_w = width - 8
     return {
       reads = reads,
       line_h = line_h,
@@ -293,12 +304,11 @@ local SlideRuleWidget = InputContainer:extend({
     bb:paintRect(4, geom.panel_y, geom.panel_w, geom.panel_h, Blitbuffer.COLOR_WHITE)
     bb:paintRect(4, geom.panel_y, geom.panel_w, 1, Blitbuffer.COLOR_BLACK)
     for i, entry in ipairs(geom.reads) do
-      local column = floor((i - 1) / geom.lines)
-      local row = (i - 1) % geom.lines
-      local text = ("%s = %.4g"):format(entry.scale.label, entry.value)
+      local row = floor((i - 1) / geom.columns)
+      local column = (i - 1) % geom.columns
       local x = 4 + geom.pad + column * geom.column_w
       local y = geom.panel_y + geom.pad + row * geom.line_h + geom.baseline
-      RenderText:renderUtf8Text(bb, x, y, face, text, true, false, Blitbuffer.COLOR_BLACK, floor(geom.column_w))
+      RenderText:renderUtf8Text(bb, x, y, face, self:readout_text(entry), true, false, Blitbuffer.COLOR_BLACK, floor(geom.column_w))
     end
     return true
   end,

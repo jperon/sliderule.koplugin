@@ -25,8 +25,8 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
   de KOReader.
 - **Retour / Close** ferme la règle.
 - Les valeurs lues sous le curseur sont affichées dans une bande en bas de
-  l'écran : une ligne par échelle lue, réparties en plusieurs colonnes si
-  la place manque. La règle (anneaux ou bandes) occupe le reste de l'écran.
+  l'écran : plusieurs lectures par ligne, autant que la largeur le permet.
+  La règle (anneaux ou bandes) occupe le reste de l'écran.
 
 Une échelle perso se définit par un label, une formule Lua en `x` (seul
 `math` est accessible, par exemple `math.log10(x) / 2`), un minimum, un
