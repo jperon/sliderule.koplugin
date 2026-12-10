@@ -19,8 +19,10 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
 - **Menu** : un tap dans la zone de menu de KOReader (bande du haut, comme
   dans le lecteur) ouvre le menu du haut ; la touche Menu l'ouvre aussi. Son
   onglet « Slide rule » regroupe tous les réglages : réinitialiser, mode
-  circulaire ou plat, orientation paysage (rétablie à la fermeture de la
-  règle), édition des anneaux, ajouter ou supprimer une échelle personnalisée.
+  circulaire ou plat, unité d'angle des échelles trigonométriques S, T et ST
+  (degrés, grades ou radians ; en radians les graduations s'affichent en
+  fractions de π), orientation paysage (rétablie à la fermeture de la règle),
+  édition des anneaux, ajouter ou supprimer une échelle personnalisée.
   Les autres onglets donnent le gestionnaire de fichiers et le menu principal
   de KOReader.
 - **Retour / Close** ferme la règle.
