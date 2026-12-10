@@ -11,6 +11,11 @@ import abs, ceil, floor, huge, log, pi, pow, sin, sqrt, tan from math
 
 NAN = 0 / 0
 
+-- Angle helpers: `deg` converts degrees to radians (used inside the trig
+-- formulas), `rad_to_deg` goes back for the radian scale's tick generation.
+deg = (x) -> x * pi / 180
+rad_to_deg = (x) -> x * 180 / pi
+
 log10 = (v) ->
   if math.log10 then math.log10(v) else log(v) / log(10)
 
@@ -55,6 +60,7 @@ new_scale = (opts = {}) ->
     side: opts.side or "outer"
     ticks: opts.ticks or "auto"
     builtin: opts.builtin or false
+    angle_unit: opts.angle_unit
     decades_auto: opts.decades == nil
     error: nil
     fn: nil
@@ -204,8 +210,30 @@ new_scale = (opts = {}) ->
     else
       scale\linear_ticks scale.range[1], scale.range[2], min_angle
 
+  -- A radian trig scale is graduated like its degree equivalent (same
+  -- positions), then each value is converted to radians. `deg_value` keeps
+  -- the degree value so labels can be written as fractions of π.
+  scale.degree_ticks = (min_angle) =>
+    is_tan = (scale.formula_text or "")\find "tan", 1, true
+    formula = (x) -> log10 sin deg x
+    if is_tan
+      formula = (x) -> log10 tan deg x
+    deg_scale = new_scale {
+      formula: formula
+      formula_text: "math.log10(x)"
+      range: { rad_to_deg(scale.range[1]), rad_to_deg(scale.range[2]) }
+      decades: scale.decades
+    }
+    deg_scale\generate_ticks min_angle
+
   scale.generate_ticks = (min_angle = 1.5) =>
     return scale.ticks if type(scale.ticks) == "table"
+    if scale.angle_unit == "rad"
+      ticks = scale\degree_ticks min_angle
+      for tick in *ticks
+        tick.deg_value = tick.value
+        tick.value = tick.value * pi / 180
+      return ticks
     scale\auto_ticks min_angle
 
   scale.to_json = =>
@@ -233,10 +261,60 @@ new_scale = (opts = {}) ->
     scale.decades = if is_finite(derived) and derived > 0 then derived else 1
   scale
 
-deg = (x) -> x * pi / 180
+-- Trigonometric scales S, T and ST for one angle unit. The degree ranges
+-- are converted to the unit (grades: ×10/9, radians: ×π/180) and the formula
+-- converts the input to radians first. `angle_unit` travels with the scale so
+-- the tick labels can follow the unit.
+trig_scales = (unit = "deg") ->
+  unit = "deg" unless unit == "grad" or unit == "rad"
+  factor = 1
+  to_rad = deg
+  arg_text = "x * math.pi / 180"
+  if unit == "grad"
+    factor = 10 / 9
+    to_rad = (x) -> x * pi / 200
+    arg_text = "x * math.pi / 200"
+  elseif unit == "rad"
+    factor = pi / 180
+    to_rad = (x) -> x
+    arg_text = "x"
+  defs = {
+    {
+      label: "S"
+      formula: (x) -> log10 sin to_rad x
+      formula_text: "math.log10(math.sin(" .. arg_text .. "))"
+      range: { 5.7 * factor, 90 * factor }
+      decades: 1
+      color: "#888"
+      side: "outer"
+      angle_unit: unit
+    }
+    {
+      label: "T"
+      formula: (x) -> log10 tan to_rad x
+      formula_text: "math.log10(math.tan(" .. arg_text .. "))"
+      range: { 5.7 * factor, 45 * factor }
+      decades: 1
+      color: "#888"
+      side: "inner"
+      angle_unit: unit
+    }
+    {
+      label: "ST"
+      formula: (x) -> log10 sin to_rad x
+      formula_text: "math.log10(math.sin(" .. arg_text .. "))"
+      range: { 0.57 * factor, 5.7 * factor }
+      decades: 1
+      color: "#888"
+      side: "inner"
+      angle_unit: unit
+    }
+  }
+  [new_scale(def) for def in *defs]
 
 -- Same formulas, ranges, sides and explicit decades as the reference
--- BUILTIN_SCALES. Decades are derived from the range unless given.
+-- BUILTIN_SCALES. Decades are derived from the range unless given. The
+-- trigonometric scales come from trig_scales, in their reference position.
 BUILTIN_DEFS = {
   {
     label: "D"
@@ -287,33 +365,6 @@ BUILTIN_DEFS = {
     side: "outer"
   }
   {
-    label: "S"
-    formula: (x) -> log10 sin deg x
-    formula_text: "math.log10(math.sin(x * math.pi / 180))"
-    range: { 5.7, 90 }
-    decades: 1
-    color: "#888"
-    side: "outer"
-  }
-  {
-    label: "T"
-    formula: (x) -> log10 tan deg x
-    formula_text: "math.log10(math.tan(x * math.pi / 180))"
-    range: { 5.7, 45 }
-    decades: 1
-    color: "#888"
-    side: "inner"
-  }
-  {
-    label: "ST"
-    formula: (x) -> log10 sin deg x
-    formula_text: "math.log10(math.sin(x * math.pi / 180))"
-    range: { 0.57, 5.7 }
-    decades: 1
-    color: "#888"
-    side: "inner"
-  }
-  {
     label: "sqrt"
     formula: (x) -> log10 sqrt(1 - 0.01 * x * x)
     formula_text: "math.log10(math.sqrt(1 - 0.01 * x * x))"
@@ -323,7 +374,12 @@ BUILTIN_DEFS = {
   }
 }
 
-builtin_scales = [new_scale(def) for def in *BUILTIN_DEFS]
+builtin_scales = {}
+for def in *BUILTIN_DEFS
+  if def.label == "sqrt"
+    for s in *trig_scales "deg"
+      table.insert builtin_scales, s
+  table.insert builtin_scales, new_scale(def)
 
 scale_by_label = (label, list = builtin_scales) ->
   for s in *list
@@ -336,20 +392,46 @@ trim_zeros = (s) ->
     s = s\gsub "%.$", ""
   s
 
--- Mirrors formatTickLabel from the reference ruler: trig labels carry a
--- degree sign, log labels drop trailing zeros, others keep only significant
--- decimals.
-format_tick_label = (value, scale) ->
+gcd = (a, b) ->
+  while b ~= 0
+    a, b = b, a % b
+  a
+
+-- Reduced fraction of π for a degree value: π/n, kπ/n, or π itself. The
+-- degree value is made integral (at most three decimals) before reducing.
+pi_fraction = (d) ->
+  d = tonumber(d) or 0
+  p = 0
+  mult = 1
+  while p < 3 and abs(d * mult - floor(d * mult + 0.5)) > 1e-9
+    p += 1
+    mult = pow 10, p
+  k = floor(d * mult + 0.5)
+  n = 180 * mult
+  g = gcd k, n
+  k = k / g
+  n = n / g
+  return "0" if k == 0
+  return "π" if k == n
+  return "π/" .. n if k == 1
+  k .. "π/" .. n
+
+-- Mirrors formatTickLabel from the reference ruler: log labels drop trailing
+-- zeros, others keep only significant decimals. Trig labels carry no unit;
+-- in radians, a degree value turns them into a fraction of π.
+format_tick_label = (value, scale, deg_value) ->
   text = scale.formula_text or ""
   is_trig = (text\find "sin", 1, true) or (text\find "tan", 1, true)
   is_log = (text\find "log10", 1, true) or (text\find "log(", 1, true)
-  if is_trig
+  if is_trig and scale.angle_unit == "rad" and deg_value ~= nil
+    pi_fraction deg_value
+  elseif is_trig
     if value < 1
-      string.format("%.2f", value) .. "°"
+      string.format("%.2f", value)
     elseif value < 10
-      string.format("%.1f", value) .. "°"
+      string.format("%.1f", value)
     else
-      string.format("%d", floor(value + 0.5)) .. "°"
+      string.format("%d", floor(value + 0.5))
   elseif is_log
     if value >= 1
       string.format("%d", floor(value + 0.5))
@@ -372,5 +454,6 @@ return {
   :is_finite
   :log10
   :builtin_scales
+  :trig_scales
   :scale_by_label
 }

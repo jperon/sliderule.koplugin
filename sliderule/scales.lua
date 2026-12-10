@@ -4,6 +4,14 @@ do
   abs, ceil, floor, huge, log, pi, pow, sin, sqrt, tan = _obj_0.abs, _obj_0.ceil, _obj_0.floor, _obj_0.huge, _obj_0.log, _obj_0.pi, _obj_0.pow, _obj_0.sin, _obj_0.sqrt, _obj_0.tan
 end
 local NAN = 0 / 0
+local deg
+deg = function(x)
+  return x * pi / 180
+end
+local rad_to_deg
+rad_to_deg = function(x)
+  return x * 180 / pi
+end
 local log10
 log10 = function(v)
   if math.log10 then
@@ -72,6 +80,7 @@ new_scale = function(opts)
     side = opts.side or "outer",
     ticks = opts.ticks or "auto",
     builtin = opts.builtin or false,
+    angle_unit = opts.angle_unit,
     decades_auto = opts.decades == nil,
     error = nil,
     fn = nil
@@ -335,12 +344,43 @@ new_scale = function(opts)
       return scale:linear_ticks(scale.range[1], scale.range[2], min_angle)
     end
   end
+  scale.degree_ticks = function(self, min_angle)
+    local is_tan = (scale.formula_text or ""):find("tan", 1, true)
+    local formula
+    formula = function(x)
+      return log10(sin(deg(x)))
+    end
+    if is_tan then
+      formula = function(x)
+        return log10(tan(deg(x)))
+      end
+    end
+    local deg_scale = new_scale({
+      formula = formula,
+      formula_text = "math.log10(x)",
+      range = {
+        rad_to_deg(scale.range[1]),
+        rad_to_deg(scale.range[2])
+      },
+      decades = scale.decades
+    })
+    return deg_scale:generate_ticks(min_angle)
+  end
   scale.generate_ticks = function(self, min_angle)
     if min_angle == nil then
       min_angle = 1.5
     end
     if type(scale.ticks) == "table" then
       return scale.ticks
+    end
+    if scale.angle_unit == "rad" then
+      local ticks = scale:degree_ticks(min_angle)
+      for _index_0 = 1, #ticks do
+        local tick = ticks[_index_0]
+        tick.deg_value = tick.value
+        tick.value = tick.value * pi / 180
+      end
+      return ticks
     end
     return scale:auto_ticks(min_angle)
   end
@@ -380,9 +420,85 @@ new_scale = function(opts)
   end
   return scale
 end
-local deg
-deg = function(x)
-  return x * pi / 180
+local trig_scales
+trig_scales = function(unit)
+  if unit == nil then
+    unit = "deg"
+  end
+  if not (unit == "grad" or unit == "rad") then
+    unit = "deg"
+  end
+  local factor = 1
+  local to_rad = deg
+  local arg_text = "x * math.pi / 180"
+  if unit == "grad" then
+    factor = 10 / 9
+    to_rad = function(x)
+      return x * pi / 200
+    end
+    arg_text = "x * math.pi / 200"
+  elseif unit == "rad" then
+    factor = pi / 180
+    to_rad = function(x)
+      return x
+    end
+    arg_text = "x"
+  end
+  local defs = {
+    {
+      label = "S",
+      formula = function(x)
+        return log10(sin(to_rad(x)))
+      end,
+      formula_text = "math.log10(math.sin(" .. arg_text .. "))",
+      range = {
+        5.7 * factor,
+        90 * factor
+      },
+      decades = 1,
+      color = "#888",
+      side = "outer",
+      angle_unit = unit
+    },
+    {
+      label = "T",
+      formula = function(x)
+        return log10(tan(to_rad(x)))
+      end,
+      formula_text = "math.log10(math.tan(" .. arg_text .. "))",
+      range = {
+        5.7 * factor,
+        45 * factor
+      },
+      decades = 1,
+      color = "#888",
+      side = "inner",
+      angle_unit = unit
+    },
+    {
+      label = "ST",
+      formula = function(x)
+        return log10(sin(to_rad(x)))
+      end,
+      formula_text = "math.log10(math.sin(" .. arg_text .. "))",
+      range = {
+        0.57 * factor,
+        5.7 * factor
+      },
+      decades = 1,
+      color = "#888",
+      side = "inner",
+      angle_unit = unit
+    }
+  }
+  local _accum_0 = { }
+  local _len_0 = 1
+  for _index_0 = 1, #defs do
+    local def = defs[_index_0]
+    _accum_0[_len_0] = new_scale(def)
+    _len_0 = _len_0 + 1
+  end
+  return _accum_0
 end
 local BUILTIN_DEFS = {
   {
@@ -464,48 +580,6 @@ local BUILTIN_DEFS = {
     side = "outer"
   },
   {
-    label = "S",
-    formula = function(x)
-      return log10(sin(deg(x)))
-    end,
-    formula_text = "math.log10(math.sin(x * math.pi / 180))",
-    range = {
-      5.7,
-      90
-    },
-    decades = 1,
-    color = "#888",
-    side = "outer"
-  },
-  {
-    label = "T",
-    formula = function(x)
-      return log10(tan(deg(x)))
-    end,
-    formula_text = "math.log10(math.tan(x * math.pi / 180))",
-    range = {
-      5.7,
-      45
-    },
-    decades = 1,
-    color = "#888",
-    side = "inner"
-  },
-  {
-    label = "ST",
-    formula = function(x)
-      return log10(sin(deg(x)))
-    end,
-    formula_text = "math.log10(math.sin(x * math.pi / 180))",
-    range = {
-      0.57,
-      5.7
-    },
-    decades = 1,
-    color = "#888",
-    side = "inner"
-  },
-  {
     label = "sqrt",
     formula = function(x)
       return log10(sqrt(1 - 0.01 * x * x))
@@ -519,16 +593,17 @@ local BUILTIN_DEFS = {
     side = "outer"
   }
 }
-local builtin_scales
-do
-  local _accum_0 = { }
-  local _len_0 = 1
-  for _index_0 = 1, #BUILTIN_DEFS do
-    local def = BUILTIN_DEFS[_index_0]
-    _accum_0[_len_0] = new_scale(def)
-    _len_0 = _len_0 + 1
+local builtin_scales = { }
+for _index_0 = 1, #BUILTIN_DEFS do
+  local def = BUILTIN_DEFS[_index_0]
+  if def.label == "sqrt" then
+    local _list_0 = trig_scales("deg")
+    for _index_1 = 1, #_list_0 do
+      local s = _list_0[_index_1]
+      table.insert(builtin_scales, s)
+    end
   end
-  builtin_scales = _accum_0
+  table.insert(builtin_scales, new_scale(def))
 end
 local scale_by_label
 scale_by_label = function(label, list)
@@ -551,18 +626,52 @@ trim_zeros = function(s)
   end
   return s
 end
+local gcd
+gcd = function(a, b)
+  while b ~= 0 do
+    a, b = b, a % b
+  end
+  return a
+end
+local pi_fraction
+pi_fraction = function(d)
+  d = tonumber(d) or 0
+  local p = 0
+  local mult = 1
+  while p < 3 and abs(d * mult - floor(d * mult + 0.5)) > 1e-9 do
+    p = p + 1
+    mult = pow(10, p)
+  end
+  local k = floor(d * mult + 0.5)
+  local n = 180 * mult
+  local g = gcd(k, n)
+  k = k / g
+  n = n / g
+  if k == 0 then
+    return "0"
+  end
+  if k == n then
+    return "π"
+  end
+  if k == 1 then
+    return "π/" .. n
+  end
+  return k .. "π/" .. n
+end
 local format_tick_label
-format_tick_label = function(value, scale)
+format_tick_label = function(value, scale, deg_value)
   local text = scale.formula_text or ""
   local is_trig = (text:find("sin", 1, true)) or (text:find("tan", 1, true))
   local is_log = (text:find("log10", 1, true)) or (text:find("log(", 1, true))
-  if is_trig then
+  if is_trig and scale.angle_unit == "rad" and deg_value ~= nil then
+    return pi_fraction(deg_value)
+  elseif is_trig then
     if value < 1 then
-      return string.format("%.2f", value) .. "°"
+      return string.format("%.2f", value)
     elseif value < 10 then
-      return string.format("%.1f", value) .. "°"
+      return string.format("%.1f", value)
     else
-      return string.format("%d", floor(value + 0.5)) .. "°"
+      return string.format("%d", floor(value + 0.5))
     end
   elseif is_log then
     if value >= 1 then
@@ -589,5 +698,6 @@ return {
   is_finite = is_finite,
   log10 = log10,
   builtin_scales = builtin_scales,
+  trig_scales = trig_scales,
   scale_by_label = scale_by_label
 }
