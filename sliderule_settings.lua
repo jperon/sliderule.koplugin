@@ -325,6 +325,43 @@ remove_items = function(ctx, on_change)
   end
   return items
 end
+local ANGLE_UNIT_LABELS = {
+  {
+    "deg",
+    "Degrees"
+  },
+  {
+    "grad",
+    "Grads"
+  },
+  {
+    "rad",
+    "Radians"
+  }
+}
+local angle_unit_items
+angle_unit_items = function(ctx, on_change)
+  local items = { }
+  for _index_0 = 1, #ANGLE_UNIT_LABELS do
+    local entry = ANGLE_UNIT_LABELS[_index_0]
+    local unit = entry[1]
+    table.insert(items, {
+      text = _(entry[2]),
+      checked_func = function()
+        return ctx.get_model().angle_unit == unit
+      end,
+      callback = function()
+        local model = ctx.get_model()
+        model:set_angle_unit(unit)
+        ctx.save()
+        if on_change then
+          return on_change("layout")
+        end
+      end
+    })
+  end
+  return items
+end
 local menu_items
 menu_items = function(on_change, ctx)
   if not (on_change) then
@@ -348,6 +385,12 @@ menu_items = function(on_change, ctx)
       callback = function()
         ctx.set_flat(not (ctx.get_flat()))
         return on_change("layout")
+      end
+    },
+    {
+      text = _("Angle unit"),
+      sub_item_table_func = function()
+        return angle_unit_items(ctx, on_change)
       end
     },
     {

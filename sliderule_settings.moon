@@ -222,6 +222,24 @@ remove_items = (ctx, on_change) ->
     items = { { text: _("No custom scale to remove"), enabled: false } }
   items
 
+-- Angle unit of the trig scales: one checkable entry per unit.
+ANGLE_UNIT_LABELS = { { "deg", "Degrees" }, { "grad", "Grads" }, { "rad", "Radians" } }
+
+angle_unit_items = (ctx, on_change) ->
+  items = {}
+  for entry in *ANGLE_UNIT_LABELS
+    unit = entry[1]
+    table.insert items, {
+      text: _(entry[2])
+      checked_func: -> ctx.get_model!.angle_unit == unit
+      callback: ->
+        model = ctx.get_model!
+        model\set_angle_unit unit
+        ctx.save!
+        on_change "layout" if on_change
+    }
+  items
+
 -- Every label goes through sliderule_i18n as an English msgid: the module
 -- supplies the French text when KOReader runs in French, otherwise gettext's
 -- catalog (or the msgid itself) is shown. Never hardcode a French label here.
@@ -243,6 +261,10 @@ menu_items = (on_change, ctx) ->
       callback: ->
         ctx.set_flat not (ctx.get_flat!)
         on_change "layout"
+    }
+    {
+      text: _("Angle unit")
+      sub_item_table_func: -> angle_unit_items ctx, on_change
     }
     {
       text: _("Rings")
