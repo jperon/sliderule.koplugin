@@ -105,16 +105,21 @@ end
 local load_state
 load_state = function()
   local settings = LuaSettings:open(settings_path())
+  local presets = settings:readSetting("presets")
   return {
     model_data = settings:readSetting("model"),
-    flat = settings:readSetting("flat") == true
+    flat = settings:readSetting("flat") == true,
+    presets = type(presets) == "table" and presets or { }
   }
 end
 local save_state
-save_state = function(model, flat)
+save_state = function(model, flat, presets)
   local settings = LuaSettings:open(settings_path())
   settings:saveSetting("model", model:serialize())
   settings:saveSetting("flat", flat and true or false)
+  if presets ~= nil then
+    settings:saveSetting("presets", presets)
+  end
   return settings:flush()
 end
 local force_software_rotation
@@ -175,6 +180,7 @@ local SlideRuleWidget = InputContainer:extend({
       self.model:restore(self.model_data)
     end
     self.flat = self.flat == true
+    self.presets = type(self.presets) == "table" and self.presets or { }
     local model = self.model
     self.layout = new_layout({
       width = Screen:getWidth(),
@@ -530,7 +536,7 @@ local SlideRuleWidget = InputContainer:extend({
     return self:save()
   end,
   save = function(self)
-    return save_state(self.model, self.flat)
+    return save_state(self.model, self.flat, self.presets)
   end,
   settings_context = function(self)
     local widget = self
@@ -550,6 +556,41 @@ local SlideRuleWidget = InputContainer:extend({
       end,
       place_scale = function(scale)
         return place_first_free(widget.model, scale)
+      end,
+      list_presets = function()
+        local names = { }
+        for name in pairs(widget.presets) do
+          table.insert(names, name)
+        end
+        table.sort(names)
+        return names
+      end,
+      save_preset = function(name)
+        widget.presets[name] = {
+          model = widget.model:serialize(),
+          flat = widget.flat and true or false
+        }
+        return widget:save()
+      end,
+      load_preset = function(name)
+        local preset = widget.presets[name]
+        if not (type(preset) == "table") then
+          return false
+        end
+        widget.model:restore(preset.model)
+        widget.flat = preset.flat == true
+        widget:sync_layout()
+        widget:save()
+        UIManager:setDirty(widget, "full")
+        return true
+      end,
+      delete_preset = function(name)
+        if not (widget.presets[name]) then
+          return false
+        end
+        widget.presets[name] = nil
+        widget:save()
+        return true
       end
     }
   end,
@@ -749,6 +790,7 @@ local SlideRule = WidgetContainer:extend({
       model:restore(state.model_data)
     end
     local flat = state.flat
+    local presets = state.presets
     return {
       get_model = function()
         return model
@@ -758,13 +800,46 @@ local SlideRule = WidgetContainer:extend({
       end,
       set_flat = function(value)
         flat = value and true or false
-        return save_state(model, flat)
+        return save_state(model, flat, presets)
       end,
       save = function()
-        return save_state(model, flat)
+        return save_state(model, flat, presets)
       end,
       place_scale = function(scale)
         return place_first_free(model, scale)
+      end,
+      list_presets = function()
+        local names = { }
+        for name in pairs(presets) do
+          table.insert(names, name)
+        end
+        table.sort(names)
+        return names
+      end,
+      save_preset = function(name)
+        presets[name] = {
+          model = model:serialize(),
+          flat = flat and true or false
+        }
+        return save_state(model, flat, presets)
+      end,
+      load_preset = function(name)
+        local preset = presets[name]
+        if not (type(preset) == "table") then
+          return false
+        end
+        model:restore(preset.model)
+        flat = preset.flat == true
+        save_state(model, flat, presets)
+        return true
+      end,
+      delete_preset = function(name)
+        if not (presets[name]) then
+          return false
+        end
+        presets[name] = nil
+        save_state(model, flat, presets)
+        return true
       end
     }
   end,
@@ -804,6 +879,7 @@ local SlideRule = WidgetContainer:extend({
     widget = SlideRuleWidget:new({
       model_data = state.model_data,
       flat = state.flat,
+      presets = state.presets,
       parent_ui = self.ui,
       on_closed = function()
         return plugin:forget_rule(widget)
