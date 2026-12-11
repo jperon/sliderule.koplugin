@@ -22,7 +22,9 @@ web `sliderule` (CoffeeScript). **Outils → Slide rule** ouvre la règle en ple
   circulaire ou plat, unité d'angle des échelles trigonométriques S, T et ST
   (degrés, grades, radians ou millièmes ; en radians les graduations s'affichent
   en fractions de π), orientation paysage (rétablie à la fermeture de la règle),
-  édition des anneaux, ajouter ou supprimer une échelle personnalisée.
+  édition des anneaux, ajouter ou supprimer une échelle personnalisée, et
+  réglages nommés (enregistrer l'état courant sous un nom, le recharger ou le
+  supprimer).
   Les autres onglets donnent le gestionnaire de fichiers et le menu principal
   de KOReader.
 - **Retour / Close** ferme la règle.
