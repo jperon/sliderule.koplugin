@@ -295,6 +295,50 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- model: dense serialize/restore round-trip
+-- ---------------------------------------------------------------------------
+do
+  local function deep_equal(a, b, path)
+    if type(a) ~= type(b) then return false, path end
+    if type(a) ~= "table" then
+      if a ~= b then return false, path end
+      return true
+    end
+    for k, v in pairs(a) do
+      local ok, where = deep_equal(v, b[k], path .. "." .. tostring(k))
+      if not ok then return false, where end
+    end
+    for k in pairs(b) do
+      if a[k] == nil then return false, path .. "." .. tostring(k) end
+    end
+    return true
+  end
+
+  -- One model exercising most serialized fields at once: radian trig scales,
+  -- rotated rings, a group, a custom scale and every angle. Its serialized
+  -- form must come back identical from a fresh model.
+  local m = models.new_model()
+  m:add_ring()
+  m:set_angle_unit("rad")
+  m:set_ring_scale(3, "outer", "S")
+  m:set_ring_group(2, "C")
+  m.rings[2].rotation = 137.5
+  m.rings[1].rotation = -42
+  m.cursor_angle = 271
+  m.global_rotation = 19
+  m.min_tick_angle = 2.5
+  local added = m:add_custom_scale({
+    label = "RT", formula = "math.log10(x) / 2", range = { 1, 100 }, decades = 2,
+    color = "#123456",
+  })
+  local data = m:serialize()
+  local again = models.new_model():restore(data):serialize()
+  local same, where = deep_equal(data, again, "root")
+  check("model: dense serialize/restore round-trip", added ~= nil
+    and data.angle_unit == "rad" and same, where)
+end
+
+-- ---------------------------------------------------------------------------
 -- model: ring editing (add/remove, scale slots, duplicates, persistence)
 -- ---------------------------------------------------------------------------
 do
