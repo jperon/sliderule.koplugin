@@ -1,4 +1,6 @@
 local MultiInputDialog = require("ui/widget/multiinputdialog")
+local InputDialog = require("ui/widget/inputdialog")
+local ConfirmBox = require("ui/widget/confirmbox")
 local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local _
@@ -366,6 +368,105 @@ angle_unit_items = function(ctx, on_change)
   end
   return items
 end
+local show_save_preset_dialog
+show_save_preset_dialog = function(ctx)
+  local dialog = nil
+  local commit
+  commit = function(name)
+    UIManager:close(dialog)
+    return ctx.save_preset(name)
+  end
+  local save
+  save = function()
+    local name = (dialog:getInputText() or ""):match("^%s*(.-)%s*$")
+    if name == "" then
+      show_error(_("The label is required."))
+      return 
+    end
+    local exists = false
+    local _list_0 = ctx.list_presets()
+    for _index_0 = 1, #_list_0 do
+      local preset_name = _list_0[_index_0]
+      if preset_name == name then
+        exists = true
+      end
+    end
+    if exists then
+      return UIManager:show(ConfirmBox:new({
+        text = _("Overwrite?"),
+        ok_callback = function()
+          return commit(name)
+        end
+      }))
+    else
+      return commit(name)
+    end
+  end
+  dialog = InputDialog:new({
+    title = _("Named settings"),
+    description = _("Name"),
+    input = "",
+    buttons = {
+      {
+        {
+          text = _("Cancel"),
+          id = "close",
+          callback = function()
+            return UIManager:close(dialog)
+          end
+        },
+        {
+          text = _("Save"),
+          is_enter_default = true,
+          callback = save
+        }
+      }
+    }
+  })
+  UIManager:show(dialog)
+  return dialog:onShowKeyboard()
+end
+local named_settings_items
+named_settings_items = function(ctx)
+  local items = {
+    {
+      text = _("Save current settings…"),
+      callback = function()
+        return show_save_preset_dialog(ctx)
+      end
+    }
+  }
+  local _list_0 = ctx.list_presets()
+  for _index_0 = 1, #_list_0 do
+    local name = _list_0[_index_0]
+    local preset_name = name
+    table.insert(items, {
+      text = preset_name,
+      sub_item_table_func = function()
+        return {
+          {
+            text = _("Load"),
+            callback = function()
+              return ctx.load_preset(preset_name)
+            end
+          },
+          {
+            text = _("Delete"),
+            callback = function()
+              return UIManager:show(ConfirmBox:new({
+                text = _("Delete this preset?"),
+                ok_callback = function()
+                  return ctx.delete_preset(preset_name)
+                end
+              }))
+            end
+          }
+        }
+      end
+    })
+  end
+  return items
+end
 local menu_items
 menu_items = function(on_change, ctx)
   if not (on_change) then
@@ -395,6 +496,12 @@ menu_items = function(on_change, ctx)
       text = _("Angle unit"),
       sub_item_table_func = function()
         return angle_unit_items(ctx, on_change)
+      end
+    },
+    {
+      text = _("Named settings"),
+      sub_item_table_func = function()
+        return named_settings_items(ctx)
       end
     },
     {

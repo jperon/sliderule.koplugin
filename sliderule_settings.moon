@@ -11,6 +11,8 @@
 -- No scale formula nor geometry computation happens here.
 
 MultiInputDialog = require "ui/widget/multiinputdialog"
+InputDialog = require "ui/widget/inputdialog"
+ConfirmBox = require "ui/widget/confirmbox"
 InfoMessage = require "ui/widget/infomessage"
 UIManager = require "ui/uimanager"
 
@@ -240,6 +242,75 @@ angle_unit_items = (ctx, on_change) ->
     }
   items
 
+-- Ask for a preset name and store the current state under it. The name is
+-- trimmed and must not be empty; an existing name is only replaced after a
+-- confirmation.
+show_save_preset_dialog = (ctx) ->
+  dialog = nil
+  commit = (name) ->
+    UIManager\close dialog
+    ctx.save_preset name
+  save = ->
+    name = (dialog\getInputText! or "")\match "^%s*(.-)%s*$"
+    if name == ""
+      show_error _("The label is required.")
+      return
+    exists = false
+    for preset_name in *ctx.list_presets!
+      exists = true if preset_name == name
+    if exists
+      UIManager\show ConfirmBox\new{
+        text: _("Overwrite?")
+        ok_callback: -> commit name
+      }
+    else
+      commit name
+  dialog = InputDialog\new{
+    title: _("Named settings")
+    description: _("Name")
+    input: ""
+    buttons: {
+      {
+        { text: _("Cancel"), id: "close", callback: -> UIManager\close dialog }
+        { text: _("Save"), is_enter_default: true, callback: save }
+      }
+    }
+  }
+  UIManager\show dialog
+  dialog\onShowKeyboard!
+
+-- Named settings sub-menu: save the current state, then one entry per preset
+-- (alphabetical) offering Load or Delete. sub_item_table_func rebuilds it each
+-- time it opens, so the list always reflects the saved presets.
+named_settings_items = (ctx) ->
+  items = {
+    {
+      text: _("Save current settings…")
+      callback: -> show_save_preset_dialog ctx
+    }
+  }
+  for name in *ctx.list_presets!
+    preset_name = name
+    table.insert items, {
+      text: preset_name
+      sub_item_table_func: ->
+        {
+          {
+            text: _("Load")
+            callback: -> ctx.load_preset preset_name
+          }
+          {
+            text: _("Delete")
+            callback: ->
+              UIManager\show ConfirmBox\new{
+                text: _("Delete this preset?")
+                ok_callback: -> ctx.delete_preset preset_name
+              }
+          }
+        }
+    }
+  items
+
 -- Every label goes through sliderule_i18n as an English msgid: the module
 -- supplies the French text when KOReader runs in French, otherwise gettext's
 -- catalog (or the msgid itself) is shown. Never hardcode a French label here.
@@ -265,6 +336,10 @@ menu_items = (on_change, ctx) ->
     {
       text: _("Angle unit")
       sub_item_table_func: -> angle_unit_items ctx, on_change
+    }
+    {
+      text: _("Named settings")
+      sub_item_table_func: -> named_settings_items ctx
     }
     {
       text: _("Rings")
