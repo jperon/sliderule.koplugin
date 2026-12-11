@@ -89,15 +89,19 @@ settings_path = -> DataStorage\getSettingsDir! .. "/" .. SETTINGS_NAME
 
 load_state = ->
   settings = LuaSettings\open settings_path!
+  presets = settings\readSetting "presets"
   {
     model_data: settings\readSetting "model"
     flat: settings\readSetting("flat") == true
+    -- Named settings: presets[name] = { model: <serialized model>, flat: <bool> }.
+    presets: type(presets) == "table" and presets or {}
   }
 
-save_state = (model, flat) ->
+save_state = (model, flat, presets) ->
   settings = LuaSettings\open settings_path!
   settings\saveSetting "model", model\serialize!
   settings\saveSetting "flat", flat and true or false
+  settings\saveSetting "presets", presets if presets ~= nil
   settings\flush!
 
 -- --- orientation helpers ---------------------------------------------------
@@ -156,6 +160,7 @@ SlideRuleWidget = InputContainer\extend {
     @model = new_model!
     @model\restore @model_data if type(@model_data) == "table"
     @flat = @flat == true
+    @presets = type(@presets) == "table" and @presets or {}
     model = @model
     @layout = new_layout{
       width: Screen\getWidth!
@@ -463,12 +468,14 @@ SlideRuleWidget = InputContainer\extend {
     @save!
 
   save: =>
-    save_state @model, @flat
+    save_state @model, @flat, @presets
 
   -- --- menus ------------------------------------------------------------
 
   -- Small interface used by sliderule_settings.menu_items: it reads and
   -- updates the model without knowing anything about scales or geometry.
+  -- Named presets are part of it: list, save, load (a full relayout like a
+  -- mode change) and delete, all persisted through save.
   settings_context: =>
     widget = @
     {
@@ -481,6 +488,32 @@ SlideRuleWidget = InputContainer\extend {
         widget\save!
       place_scale: (scale) ->
         place_first_free widget.model, scale
+      list_presets: ->
+        names = {}
+        for name in pairs widget.presets
+          table.insert names, name
+        table.sort names
+        names
+      save_preset: (name) ->
+        widget.presets[name] = {
+          model: widget.model\serialize!
+          flat: widget.flat and true or false
+        }
+        widget\save!
+      load_preset: (name) ->
+        preset = widget.presets[name]
+        return false unless type(preset) == "table"
+        widget.model\restore preset.model
+        widget.flat = preset.flat == true
+        widget\sync_layout!
+        widget\save!
+        UIManager\setDirty widget, "full"
+        true
+      delete_preset: (name) ->
+        return false unless widget.presets[name]
+        widget.presets[name] = nil
+        widget\save!
+        true
     }
 
   -- A setting changed from the top menu: re-point the layout after a
@@ -664,16 +697,41 @@ SlideRule = WidgetContainer\extend {
     model = new_model!
     model\restore state.model_data if type(state.model_data) == "table"
     flat = state.flat
+    presets = state.presets
     {
       get_model: -> model
       get_flat: -> flat
       set_flat: (value) ->
         flat = value and true or false
-        save_state model, flat
+        save_state model, flat, presets
       save: ->
-        save_state model, flat
+        save_state model, flat, presets
       place_scale: (scale) ->
         place_first_free model, scale
+      list_presets: ->
+        names = {}
+        for name in pairs presets
+          table.insert names, name
+        table.sort names
+        names
+      save_preset: (name) ->
+        presets[name] = {
+          model: model\serialize!
+          flat: flat and true or false
+        }
+        save_state model, flat, presets
+      load_preset: (name) ->
+        preset = presets[name]
+        return false unless type(preset) == "table"
+        model\restore preset.model
+        flat = preset.flat == true
+        save_state model, flat, presets
+        true
+      delete_preset: (name) ->
+        return false unless presets[name]
+        presets[name] = nil
+        save_state model, flat, presets
+        true
     }
 
   addToMainMenu: (menu_items) =>
@@ -703,6 +761,7 @@ SlideRule = WidgetContainer\extend {
     widget = SlideRuleWidget\new{
       model_data: state.model_data
       flat: state.flat
+      presets: state.presets
       parent_ui: @ui
       on_closed: -> plugin\forget_rule widget
     }
